@@ -1,0 +1,19 @@
+# Ghost Forge web UI on a Linux server behind a reverse proxy (Caddy, nginx).
+# Copy this file next to a .env file (see README.md) and run:
+#   docker compose up -d --build
+services:
+  ghostforge:
+    build:
+      context: ${GHOSTFORGE_SRC:-../ghostforge}/web-ui
+    image: ghostforge:latest
+    container_name: ghostforge-app
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:3002:3000"
+    volumes:
+      - ghostforge-data:/home/node/.ghostforge
+    mem_limit: 3g
+    cpus: 2
+volumes:
+  ghostforge-data:
