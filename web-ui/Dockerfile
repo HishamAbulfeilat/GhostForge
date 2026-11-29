@@ -6,6 +6,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+ENV NEXT_PUBLIC_GF_SERVER_MODE=1
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 HOME=/home/node
 RUN mkdir -p /home/node/.ghostforge && chown -R node:node /home/node /app/.next

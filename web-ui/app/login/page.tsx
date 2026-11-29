@@ -1,7 +1,11 @@
 'use client'
 
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { safeGet, safeSet } from '@/lib/storage'
+
+/** Remembers PIN vs password so a phone that signs in by PIN opens on the PIN field. */
+const LOGIN_MODE_KEY = 'gf_login_mode'
 
 function LoginForm() {
   const [mode, setMode] = useState<'password' | 'pin'>('password')
@@ -12,6 +16,11 @@ function LoginForm() {
   const [loading, setLoading] = useState(false)
   const router = useRouter()
   const searchParams = useSearchParams()
+
+  useEffect(() => {
+    const saved = safeGet(LOGIN_MODE_KEY)
+    if (saved === 'pin' || saved === 'password') setMode(saved)
+  }, [])
 
   const handleLogin = async () => {
     setLoading(true)
@@ -36,6 +45,7 @@ function LoginForm() {
         body: JSON.stringify(payload),
       })
       if (res.ok) {
+        safeSet(LOGIN_MODE_KEY, mode)
         // Auto-register this browser/device under the signed-in user
         import('@/lib/client-device').then(m => m.reportDevice()).catch(() => {})
         const from = searchParams?.get('next') ?? searchParams?.get('from') ?? '/dashboard'
@@ -93,6 +103,10 @@ function LoginForm() {
             type="password"
             placeholder="Enter PIN"
             aria-label="PIN"
+            autoComplete="current-password"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
             value={pin}
             onChange={e => setPin(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && void handleLogin()}

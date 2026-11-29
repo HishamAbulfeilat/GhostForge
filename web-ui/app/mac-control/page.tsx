@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react'
 import Link from 'next/link'
+import { ServerModeNotice } from '@/components/ServerModeNotice'
 
 interface HistoryEntry {
   id: string
@@ -92,6 +93,8 @@ export default function MacControlPage() {
           <p className="text-[10px] text-gray-500">Verified snippets first → free local AI fallback → syntax check → runs on your Mac</p>
         </div>
       </div>
+
+      <ServerModeNotice className="mx-4 mt-4 rounded-lg lg:mx-auto lg:max-w-[calc(64rem-2rem)]" />
 
       <div className="max-w-5xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4">
         {/* Main panel */}

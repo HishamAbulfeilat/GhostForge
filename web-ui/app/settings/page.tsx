@@ -5,6 +5,7 @@ import Link from 'next/link'
 import dynamic from 'next/dynamic'
 
 import AIProvidersPanel from '@/components/AIProvidersPanel'
+import SignOutPanel from '@/components/SignOutPanel'
 
 const VoiceboxPanel = dynamic(() => import('@/components/VoiceboxPanel'), { ssr: false })
 
@@ -240,6 +241,9 @@ export default function SettingsPage() {
             </button>
           </div>
         </div>
+
+        {/* ── Session ── */}
+        <SignOutPanel />
 
       </main>
     </div>

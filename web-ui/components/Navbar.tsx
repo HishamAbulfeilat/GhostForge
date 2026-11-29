@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useAccess } from '@/components/AccessGuard'
 import { canAccessPage } from '@/lib/title-profiles'
+import { SERVER_MODE, visibleNavItems } from '@/lib/server-mode'
+import { signOut } from '@/lib/sign-out'
 
 const NAV_ITEMS = [
   { href: '/chat',        icon: '💬', label: 'Chat' },
@@ -34,7 +36,9 @@ export function Navbar() {
   const { user } = useAccess()
   if (FULLSCREEN_ROUTES.some(r => pathname.startsWith(r))) return null
   // Only show pages the signed-in user's title (or admin role) grants
-  const items = user ? NAV_ITEMS.filter(item => canAccessPage(user, item.href)) : NAV_ITEMS
+  const allowed = user ? NAV_ITEMS.filter(item => canAccessPage(user, item.href)) : NAV_ITEMS
+  // Server installs have no desktop bridge: hide terminal / Mac control / remote.
+  const items = visibleNavItems(allowed, SERVER_MODE)
 
   return (
     <nav className="sticky top-0 z-50 flex items-center justify-between gap-2 border-b border-white/[0.06] bg-gray-950/90 px-4 py-2 backdrop-blur-md">
@@ -67,6 +71,18 @@ export function Navbar() {
             </Link>
           )
         })}
+        {user ? (
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            title="Sign out"
+            aria-label="Sign out"
+            className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white/60 transition-all hover:bg-white/5 hover:text-white"
+          >
+            <span className="text-sm leading-none" aria-hidden="true">🚪</span>
+            <span className="hidden sm:block">Sign out</span>
+          </button>
+        ) : null}
       </div>
 
       {/* ⌘K hint */}

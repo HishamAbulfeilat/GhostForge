@@ -385,6 +385,21 @@ export async function setUserPassword(id: string, newPassword: string): Promise<
   })
 }
 
+/**
+ * Sign out everywhere: bump the account's sessionVersion so every session
+ * token issued before now stops matching (sessionMatchesUser) on every guard.
+ */
+export async function endAllSessions(id: string): Promise<boolean> {
+  return withUsersLock(async () => {
+    const users = await loadUsersLocked()
+    const idx = users.findIndex(u => u.id === id)
+    if (idx === -1) return false
+    users[idx].sessionVersion = sessionVersionOf(users[idx]) + 1
+    await writeUsers(users)
+    return true
+  })
+}
+
 export async function deleteUser(id: string): Promise<boolean> {
   return withUsersLock(async () => {
     const users = await loadUsersLocked()
