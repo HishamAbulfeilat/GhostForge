@@ -18,6 +18,11 @@ export class JsonStoreError extends Error {}
 
 const queues = new Map<string, Promise<unknown>>()
 
+/** Drop line breaks and other control characters so a path or error text can't forge log lines. */
+function forLog(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 300)
+}
+
 export function withFileLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
   const prev = queues.get(file) ?? Promise.resolve()
   const run = prev.then(fn, fn)
@@ -39,7 +44,7 @@ export async function readJsonFile<T>(file: string, fallback: () => T): Promise<
   try {
     return JSON.parse(raw) as T
   } catch (err) {
-    console.error(`[json-store] ${file} is unreadable (${(err as Error).message}); not overwriting it`)
+    console.error('[json-store] %s is unreadable (%s); not overwriting it', forLog(file), forLog((err as Error).message))
     throw new JsonStoreError('The saved file is unreadable; it was left as it is')
   }
 }
