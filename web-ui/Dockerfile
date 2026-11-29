@@ -1,6 +1,6 @@
 # Ghost Forge web UI for a self-hosted server (see deploy/server/README.md).
 # Runs `next start`: the terminal (PTY) bridge and Mac bridge are not included.
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json .npmrc ./
