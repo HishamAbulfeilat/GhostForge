@@ -83,24 +83,58 @@ function normalizeIp(ip: string | null | undefined): string {
   return v.toLowerCase().startsWith('::ffff:') && v.includes('.') ? v.slice(7) : v
 }
 
+// Loose IPv4 / IPv6 shape check: enough to reject junk or injected header
+// values without pulling in a parser. Accepts e.g. "1.2.3.4", "::1",
+// "2001:db8::5", "::ffff:10.0.0.4".
+const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/
+const IPV6_RE = /^[0-9a-f:]+(?::\d{1,3}(?:\.\d{1,3}){3})?$/i
+
+function validIp(ip: string): string {
+  const v = normalizeIp(ip)
+  if (!v || v.length > 45) return ''
+  if (IPV4_RE.test(v)) return v
+  if (v.includes(':') && IPV6_RE.test(v)) return v
+  return ''
+}
+
+let warnedNoProxy = false
+
+function warnIfUntrustedProxySetup(env: NodeJS.ProcessEnv): void {
+  if (warnedNoProxy || env.NODE_ENV !== 'production') return
+  if (env.TRUSTED_PROXY === '1' || env.GF_CUSTOM_SERVER === '1') return
+  warnedNoProxy = true
+  console.warn(
+    '[ghostforge] WARNING: client IP is unknown (running `next start` without server.js and without TRUSTED_PROXY). ' +
+    'Every client shares one rate-limit / login-lockout key, so a single bot can lock the owner out. ' +
+    'If GhostForge runs behind a reverse proxy (Caddy, nginx) that sets X-Forwarded-For, set TRUSTED_PROXY=1.',
+  )
+}
+
 /**
  * Client address for rate limits, lockouts and logs.
  *
- * Proxy headers (x-real-ip, x-forwarded-for, cf-connecting-ip) are written by
- * the client unless a reverse proxy overwrites them, so they are only trusted
- * when TRUSTED_PROXY=1. Otherwise the socket address from server.js is used.
+ * Proxy headers are written by the client unless a reverse proxy overwrites
+ * them, so they are only trusted when TRUSTED_PROXY=1. Even then only the
+ * RIGHTMOST X-Forwarded-For entry is used: that is the one the (trusted, last)
+ * proxy appended; everything to its left is client-controlled. Caddy, for
+ * example, passes a client-sent X-Real-IP / CF-Connecting-IP straight through,
+ * so those are ignored unless TRUSTED_PROXY_HEADER explicitly names one (for a
+ * proxy that does overwrite it, e.g. TRUSTED_PROXY_HEADER=cf-connecting-ip
+ * behind Cloudflare). Otherwise the socket address from server.js is used.
  */
 export function getClientIP(
   req: { headers: { get(k: string): string | null }; ip?: string | null },
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   if (env.TRUSTED_PROXY === '1') {
-    const proxied =
-      req.headers.get('x-real-ip')?.trim() ||
-      // the rightmost value is the one appended by the (trusted) last proxy
-      req.headers.get('x-forwarded-for')?.split(',').pop()?.trim() ||
-      req.headers.get('cf-connecting-ip')?.trim()
-    if (proxied) return normalizeIp(proxied)
+    const named = String(env.TRUSTED_PROXY_HEADER || '').trim().toLowerCase()
+    if (named && named !== 'x-forwarded-for') {
+      const fromNamed = validIp(req.headers.get(named) || '')
+      if (fromNamed) return fromNamed
+    }
+    const xff = req.headers.get('x-forwarded-for')
+    const rightmost = validIp(xff?.split(',').pop() || '')
+    if (rightmost) return rightmost
   }
   if (env.GF_CUSTOM_SERVER === '1') {
     const socketAddr = normalizeIp(req.headers.get(REMOTE_ADDR_HEADER))
@@ -108,5 +142,6 @@ export function getClientIP(
   }
   const platformIp = normalizeIp(req.ip)
   if (platformIp) return platformIp
+  warnIfUntrustedProxySetup(env)
   return SHARED_CLIENT_KEY
 }

@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
     const commandPayload = normalized.action === 'add' || normalized.action === 'dispatch'
       ? { ...normalized, leader: normalized.leader || 'boss', assignee: normalized.assignee || normalized.agent || 'any' }
       : normalized
-    const result = runAgentTeamCommand(normalized.action, commandPayload, { workspaceRoot: repoRootFromLib() })
+    const result = await runAgentTeamCommand(normalized.action, commandPayload, { workspaceRoot: repoRootFromLib() })
 
     if (!result.ok) {
       return NextResponse.json({ error: result.output || 'Agent-team command failed.' }, { status: 500 })

@@ -130,13 +130,28 @@ export async function reportUnauthorizedAccess(report: IntrusionReport): Promise
 const LOGIN_WINDOW_MS = 10 * 60_000
 export const MAX_FAILED_LOGINS = 5
 const failedLogins = new Map<string, number[]>()
+/** Above this many tracked keys, expired entries are pruned on insert. */
+const MAX_TRACKED_LOGIN_KEYS = 10_000
+
+function pruneExpiredFailedLogins(now: number): void {
+  for (const [k, times] of failedLogins) {
+    if (!times.some(t => now - t < LOGIN_WINDOW_MS)) failedLogins.delete(k)
+  }
+}
 
 /** Record a failed login; returns the number of failures in the current window. */
 export function recordFailedLogin(key: string, now = Date.now()): number {
+  // Bound memory: many distinct usernames/IPs must not grow the Map forever.
+  if (failedLogins.size > MAX_TRACKED_LOGIN_KEYS) pruneExpiredFailedLogins(now)
   const recent = (failedLogins.get(key) || []).filter(t => now - t < LOGIN_WINDOW_MS)
   recent.push(now)
   failedLogins.set(key, recent)
   return recent.length
+}
+
+/** Number of keys currently tracked (exposed for tests). */
+export function _failedLoginKeyCount(): number {
+  return failedLogins.size
 }
 
 /** True while `key` has hit MAX_FAILED_LOGINS within the window. */
@@ -153,7 +168,9 @@ export function clearFailedLogins(key: string): void {
 // The legacy PIN maps straight to the owner account and may be short, so its
 // guesses are counted across ALL clients, not per IP: rotating addresses (or a
 // shared proxy key) must not reset the budget. While blocked, PIN login is
-// refused for everyone; username/password login is unaffected.
+// refused for everyone (including the owner, from any address) until the
+// window expires; username/password login is unaffected. This is a deliberate
+// trade-off: a short PIN must not be brute-forceable from many addresses.
 
 export const MAX_GLOBAL_PIN_FAILURES = 10
 const PIN_KEY = '\u0000global-pin'

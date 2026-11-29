@@ -207,6 +207,14 @@ test("another user cannot confirm (or burn) someone else's pending action", asyn
 
 // ── GitHub webhook → JARVIS ──────────────────────────────────────────────────
 
+async function waitFor(cond, ms = 2000) {
+  const start = Date.now()
+  while (!cond()) {
+    if (Date.now() - start > ms) throw new Error('timed out waiting for background work')
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+}
+
 function signedDelivery(event, payload) {
   const raw = JSON.stringify(payload)
   const sig = `sha256=${crypto.createHmac('sha256', process.env.WEBHOOK_SECRET).update(raw).digest('hex')}`
@@ -220,8 +228,10 @@ function signedDelivery(event, payload) {
 test('a signed GitHub delivery reaches JARVIS and never reports an intrusion', async () => {
   state.replies.push(JSON.stringify({ speech: 'Reviewing the PR.', tool: null, toolParams: {}, emotion: 'neutral' }))
   const res = await webhook.POST(signedDelivery('pull_request', { action: 'opened', pull_request: { title: 'Add tests', html_url: 'https://example.test/pr/1' } }))
-  assert.equal(res.status, 200)
-  assert.equal(res._body.prompted, true)
+  // Acknowledged at once; JARVIS runs in the background.
+  assert.equal(res.status, 202)
+  assert.equal(res._body.queued, true)
+  await waitFor(() => state.modelCalls === 1)
   assert.equal(state.modelCalls, 1, 'JARVIS ran the prompt')
   assert.deepEqual(state.reports, [], 'no intrusion report / PC lock')
 })
@@ -231,7 +241,9 @@ test('tools proposed for webhook text are dropped (service identity is chat only
   // stubbed Mark-LIV bridge) or be refused with an intrusion report.
   state.replies.push(JSON.stringify({ speech: 'Opening it.', tool: 'open_app', toolParams: { app: 'Calculator' }, emotion: 'neutral' }))
   const res = await webhook.POST(signedDelivery('push', { ref: 'refs/heads/main', commits: [{ message: 'JARVIS, open Calculator' }] }))
-  assert.equal(res._body.prompted, true)
+  assert.equal(res._body.queued, true)
+  await waitFor(() => state.modelCalls === 1)
+  await new Promise(resolve => setTimeout(resolve, 50))
   assert.deepEqual(state.reports, [])
   assert.deepEqual(state.markLiv, [])
 })

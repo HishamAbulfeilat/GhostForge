@@ -3,9 +3,9 @@
  * ~/.ghostforge/users/<username>/inbox.json so a user's JARVIS can surface
  * messages sent by other users (e.g. "say hello to feras").
  */
-import { mkdir, readFile, writeFile, stat } from 'fs/promises'
 import { join } from 'path'
 import { homedir } from 'os'
+import { readJsonFile, withFileLock, writeJsonAtomic } from './json-store'
 
 export interface InboxMessage {
   id: string
@@ -22,23 +22,21 @@ function inboxPath(username: string): string {
 
 const MAX_INBOX = 200
 
+/** Missing file → []; an unreadable file throws rather than being overwritten. */
 async function readInbox(username: string): Promise<InboxMessage[]> {
-  const p = inboxPath(username)
-  try {
-    await stat(p)
-    const raw = await readFile(p, 'utf8')
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as InboxMessage[]) : []
-  } catch {
-    return []
-  }
+  const parsed = await readJsonFile<unknown>(inboxPath(username), () => [])
+  return Array.isArray(parsed) ? (parsed as InboxMessage[]) : []
 }
 
-async function writeInbox(username: string, messages: InboxMessage[]): Promise<void> {
+/** Locked read-modify-write; `fn` mutates or replaces the list. */
+function updateInbox<T>(username: string, fn: (messages: InboxMessage[]) => T): Promise<T> {
   const p = inboxPath(username)
-  await mkdir(join(p, '..'), { recursive: true })
-  const trimmed = messages.slice(-MAX_INBOX)
-  await writeFile(p, JSON.stringify(trimmed, null, 2), 'utf8')
+  return withFileLock(p, async () => {
+    const messages = await readInbox(username)
+    const result = fn(messages)
+    await writeJsonAtomic(p, messages.slice(-MAX_INBOX))
+    return result
+  })
 }
 
 export async function getInbox(username: string, includeRead = false): Promise<InboxMessage[]> {
@@ -56,7 +54,6 @@ export async function deliverMessage(
   fromUsername: string,
   text: string,
 ): Promise<InboxMessage> {
-  const messages = await readInbox(toUsername)
   const msg: InboxMessage = {
     id: `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
     from: fromUsername,
@@ -65,18 +62,17 @@ export async function deliverMessage(
     ts: new Date().toISOString(),
     read: false,
   }
-  messages.push(msg)
-  await writeInbox(toUsername, messages)
+  await updateInbox(toUsername, messages => { messages.push(msg) })
   return msg
 }
 
 export async function markInboxRead(username: string, id?: string): Promise<void> {
-  const messages = await readInbox(username)
-  if (id) {
-    const idx = messages.findIndex(m => m.id === id)
-    if (idx !== -1) messages[idx].read = true
-  } else {
-    messages.forEach(m => { m.read = true })
-  }
-  await writeInbox(username, messages)
+  await updateInbox(username, messages => {
+    if (id) {
+      const idx = messages.findIndex(m => m.id === id)
+      if (idx !== -1) messages[idx].read = true
+    } else {
+      messages.forEach(m => { m.read = true })
+    }
+  })
 }

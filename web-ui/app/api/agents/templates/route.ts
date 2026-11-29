@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
       if (typeof payload.id !== 'string') throw new AgentWorkflowTemplateError('Template ID is invalid.')
       const template = getAgentWorkflowTemplate(user.username, payload.id)
       if (!template) return NextResponse.json({ error: 'Workflow template not found.' }, { status: 404 })
-      const result = runAgentTeamCommand('add', {
+      const result = await runAgentTeamCommand('add', {
         title: template.title,
         kind: template.kind,
         agent: template.assignee,

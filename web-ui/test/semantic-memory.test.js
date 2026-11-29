@@ -4,7 +4,20 @@ const { mkdtemp, rm, readFile } = require('node:fs/promises')
 const { tmpdir, homedir } = require('node:os')
 const { join } = require('node:path')
 
-// Node's native TS support lets us require the type-stripped module directly.
+const Module = require('node:module')
+
+// Node's native TS support lets us require the type-stripped module directly;
+// lib/*.ts use extensionless relative imports, so resolve those to the .ts file.
+const hooks = Module.registerHooks({
+  resolve(specifier, context, nextResolve) {
+    try {
+      return nextResolve(specifier, context)
+    } catch (err) {
+      if (specifier.startsWith('.')) return nextResolve(specifier + '.ts', context)
+      throw err
+    }
+  },
+})
 const sm = require('../lib/semantic-memory.ts')
 
 const USER = 'testuser'
@@ -17,6 +30,7 @@ test.before(async () => {
 })
 
 test.after(async () => {
+  hooks.deregister()
   if (savedHome) process.env.HOME = savedHome
   else delete process.env.HOME
 })

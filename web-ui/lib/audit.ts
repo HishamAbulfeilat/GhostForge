@@ -4,7 +4,7 @@
  * Logs are stored at ~/.ghostforge/audit.log (JSONL format)
  */
 
-import { appendFile, mkdir } from 'fs/promises'
+import { appendFile, mkdir, rename, stat } from 'fs/promises'
 import { existsSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
@@ -28,11 +28,37 @@ export interface AuditEntry {
   blocked?: boolean
 }
 
+/** Caps for attacker-controlled strings written into audit entries. */
+export const MAX_AUDIT_USERNAME = 64
+export const MAX_AUDIT_USER_AGENT = 256
+/** audit.log is rotated to audit.log.1 once it grows past this. */
+export const MAX_AUDIT_LOG_BYTES = 20 * 1024 * 1024
+
+function capEntry(entry: Omit<AuditEntry, 'ts'>): Omit<AuditEntry, 'ts'> {
+  const out = { ...entry }
+  if (typeof out.userAgent === 'string' && out.userAgent.length > MAX_AUDIT_USER_AGENT) {
+    out.userAgent = out.userAgent.slice(0, MAX_AUDIT_USER_AGENT)
+  }
+  const username = out.params?.username
+  if (typeof username === 'string' && username.length > MAX_AUDIT_USERNAME) {
+    out.params = { ...out.params, username: username.slice(0, MAX_AUDIT_USERNAME) }
+  }
+  return out
+}
+
+async function rotateIfLarge(): Promise<void> {
+  try {
+    const { size } = await stat(AUDIT_FILE)
+    if (size > MAX_AUDIT_LOG_BYTES) await rename(AUDIT_FILE, AUDIT_FILE + '.1')
+  } catch { /* missing file or race with another rotation: just append */ }
+}
+
 /** Append one audit entry to the JSONL log file */
 export async function auditLog(entry: Omit<AuditEntry, 'ts'>): Promise<void> {
   try {
     if (!existsSync(AUDIT_DIR)) await mkdir(AUDIT_DIR, { recursive: true })
-    const line = JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n'
+    await rotateIfLarge()
+    const line = JSON.stringify({ ts: new Date().toISOString(), ...capEntry(entry) }) + '\n'
     await appendFile(AUDIT_FILE, line, 'utf8')
   } catch { /* never crash the main flow */ }
 }

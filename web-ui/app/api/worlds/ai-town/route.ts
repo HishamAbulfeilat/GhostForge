@@ -1,8 +1,9 @@
-import { spawn, spawnSync } from 'child_process'
+import { spawn } from 'child_process'
 import { closeSync, mkdirSync, openSync } from 'fs'
 import { NextRequest, NextResponse } from 'next/server'
 import path from 'path'
 import { requirePermission } from '@/lib/access'
+import { spawnCapture } from '@/lib/run-spawn'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -13,14 +14,13 @@ function repoRoot() {
   return process.env.GHOSTFORGE_ROOT || path.resolve(process.cwd(), '..')
 }
 
-function readWorldStatus() {
+async function readWorldStatus() {
   const root = repoRoot()
-  const result = spawnSync(
+  const result = await spawnCapture(
     process.execPath,
     [path.join(root, 'scripts', 'worlds.mjs'), 'status', 'ai-town', '--json'],
     {
       cwd: root,
-      encoding: 'utf8',
       timeout: 15_000,
       windowsHide: true,
     },
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
   const access = await requireAdmin(request)
   if (access instanceof NextResponse) return access
   try {
-    const status = readWorldStatus()
+    const status = await readWorldStatus()
     return NextResponse.json(status, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unable to read AI Town status.'
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
   if (action === 'start') {
     let status: Record<string, unknown>
     try {
-      status = readWorldStatus()
+      status = await readWorldStatus()
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to read AI Town status.'
       return NextResponse.json({ error: message }, { status: 503 })
@@ -115,12 +115,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, action: 'start', status: 'starting' }, { status: 202 })
   }
 
-  const result = spawnSync(process.execPath, [script, 'stop', 'ai-town'], {
+  const result = await spawnCapture(process.execPath, [script, 'stop', 'ai-town'], {
     cwd: root,
-    encoding: 'utf8',
     timeout: 55_000,
     windowsHide: true,
-    stdio: 'pipe',
   })
   if (result.error || result.status !== 0) {
     const detail = String(result.stderr || result.stdout || '').trim()
@@ -129,7 +127,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    return NextResponse.json({ ok: true, action: 'stop', ...readWorldStatus() })
+    return NextResponse.json({ ok: true, action: 'stop', ...(await readWorldStatus()) })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unable to confirm AI Town stopped.'
     return NextResponse.json({ error: message }, { status: 503 })

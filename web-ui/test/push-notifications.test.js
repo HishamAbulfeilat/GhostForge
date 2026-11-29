@@ -26,6 +26,8 @@ function loadPushLib(home, webPushStub) {
   const originalHomedir = require('node:os').homedir
   require('node:os').homedir = () => home
   Module._load = function (request, parent, isMain) {
+    // push.ts is transpiled into a temp dir, so point its one relative import back at lib/.
+    if (request === './json-store') return originalLoad.call(this, join(root, 'lib', 'json-store.ts'), parent, isMain)
     if (request === 'web-push') {
       if (!webPushStub) throw new Error('web-push is not installed')
       return webPushStub

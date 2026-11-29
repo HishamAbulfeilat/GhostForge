@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { readFile, stat } from 'fs/promises'
 import { existsSync } from 'fs'
 import { getAuditFilePath } from '@/lib/audit'
-import { isAuthorizedRequest } from '@/lib/auth'
+import { requirePermission } from '@/lib/access'
 
-/** GET /api/jarvis/audit — return last N audit entries */
+/** GET /api/jarvis/audit — return last N audit entries (admin only: IPs, usernames, tool params) */
 export async function GET(req: NextRequest) {
-  if (!isAuthorizedRequest(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
+  const user = await requirePermission(req, 'admin_tools')
+  if (user instanceof NextResponse) return user
 
   const auditFile = getAuditFilePath()
   if (!existsSync(auditFile)) {
@@ -16,7 +15,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const limit = parseInt(req.nextUrl.searchParams.get('limit') || '50')
+    const limit = Math.min(1000, Math.max(1, parseInt(req.nextUrl.searchParams.get('limit') || '50') || 50))
     const content = await readFile(auditFile, 'utf8')
     const stats = await stat(auditFile)
     const lines = content.trim().split('\n').filter(Boolean)
