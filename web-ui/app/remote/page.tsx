@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import RemoteAccess from '@/components/remote/RemoteAccess'
+import { ServerModeNotice } from '@/components/ServerModeNotice'
 
 type ShareMode = 'webrtc' | 'vnc'
 type Status = 'idle' | 'connecting' | 'connected' | 'error'
@@ -451,6 +452,8 @@ export default function RemotePage() {
       </div>
 
       <div className="mx-auto flex max-w-6xl flex-col gap-6 p-4 font-plex sm:p-6">
+        <ServerModeNotice className="rounded-lg" />
+
         <div className="rounded-lg border border-amber-500/20 bg-amber-900/10 p-4 text-xs text-amber-300/70">
           <strong className="text-amber-400">🔒 Security:</strong> Every device signs in with your GhostForge account (or a one-time pairing code). Paired devices can be revoked below, screen control is off until you confirm it with your password, and remote actions are written to the audit log.
         </div>

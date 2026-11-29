@@ -36,17 +36,29 @@ export async function failLogin(req: NextRequest, username: string, error: strin
   return NextResponse.json({ error }, { status: 401 })
 }
 
-export function setSession(token: string, req: NextRequest) {
-  const response = NextResponse.json({ ok: true })
+/** Session cookie attributes, shared by sign-in and sign-out so they always match. */
+export function sessionCookieOptions(req: NextRequest, maxAge: number) {
   const forwardedProto = req.headers.get('x-forwarded-proto')
   const isSecure = forwardedProto ? forwardedProto === 'https' : req.nextUrl.protocol === 'https:'
-  response.cookies.set(AUTH_COOKIE_NAME, token, {
+  return {
     httpOnly: true,
     secure: isSecure,
-    sameSite: 'strict',
-    maxAge: 30 * 24 * 60 * 60,
+    sameSite: 'strict' as const,
+    maxAge,
     path: '/',
-  })
+  }
+}
+
+export function setSession(token: string, req: NextRequest) {
+  const response = NextResponse.json({ ok: true })
+  response.cookies.set(AUTH_COOKIE_NAME, token, sessionCookieOptions(req, 30 * 24 * 60 * 60))
+  return response
+}
+
+/** Expire the session cookie (sign-out). */
+export function clearSession(req: NextRequest) {
+  const response = NextResponse.json({ ok: true })
+  response.cookies.set(AUTH_COOKIE_NAME, '', sessionCookieOptions(req, 0))
   return response
 }
 

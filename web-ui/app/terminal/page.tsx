@@ -5,6 +5,7 @@ import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import '@xterm/xterm/css/xterm.css'
 import { TERMINAL_FEATURE_GROUPS } from '@/lib/quick-actions'
+import { ServerModeNotice } from '@/components/ServerModeNotice'
 
 const XTermWrapper = dynamic(() => import('@/components/XTermWrapper'), { ssr: false })
 
@@ -193,6 +194,8 @@ export default function TerminalPage() {
           </Link>
         </div>
       </div>
+
+      <ServerModeNotice className="shrink-0 border-x-0 border-t-0" />
 
       {/* ── Tab Bar ── */}
       <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-gray-800/60 bg-gray-950/90 px-2 py-1 scrollbar-none">
