@@ -4,6 +4,9 @@
 
 :root {
   color-scheme: dark;
+  /* Height of the global sticky Navbar (py-2 + 28px row + 1px border).
+     Page-level sticky headers offset by this so they don't slide under it. */
+  --nav-h: 45px;
 }
 
 html, body {

@@ -281,8 +281,11 @@ export async function GET(req: NextRequest) {
   const githubEnabled = Boolean(process.env.GITHUB_TOKEN)
   const ghEnv = githubEnabled ? { ...process.env, GH_TOKEN: process.env.GITHUB_TOKEN } : process.env
 
+  // Probe the port this server actually listens on (Docker/hosts may set PORT).
+  const webPort = /^\d{1,5}$/.test(process.env.PORT || '') ? process.env.PORT as string : '3001'
+
   const [serverHealth, bridgeHealth, ollamaHealth, activityRaw, tagsRaw, tagDatesRaw] = await Promise.all([
-    checkUrl('http://localhost:3001', 1500),
+    checkUrl(`http://localhost:${webPort}`, 1500),
     checkUrl('http://localhost:4747/health', 1500),
     fetch('http://localhost:11434/api/tags', { signal: AbortSignal.timeout(1500) })
       .then(async res => ({
@@ -315,7 +318,7 @@ export async function GET(req: NextRequest) {
   const services: DashboardService[] = [
     {
       name: 'GhostForge Web UI',
-      port: 3001,
+      port: Number(webPort),
       status: serverHealth.ok ? 'online' : 'offline',
       detail: serverHealth.ok ? 'responding' : 'not reachable',
     },

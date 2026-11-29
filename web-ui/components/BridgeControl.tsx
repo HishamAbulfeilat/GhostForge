@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { useVisibleInterval } from '@/lib/use-visible-interval'
 
 interface BridgeStatusResponse {
   status: 'connected' | 'unconfigured' | 'disconnected'
@@ -37,9 +38,8 @@ export function BridgeControl() {
 
   useEffect(() => {
     void refresh()
-    const id = setInterval(() => void refresh(), 10_000)
-    return () => clearInterval(id)
   }, [refresh])
+  useVisibleInterval(() => { void refresh() }, 10_000)
 
   const control = useCallback(async (action: 'start' | 'stop') => {
     if (action === 'start') setStarting(true)

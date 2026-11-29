@@ -83,7 +83,7 @@ export default function MacControlPage() {
   return (
     <div className="min-h-screen bg-[#0a0a0f] text-gray-100">
       {/* Header */}
-      <div className="sticky top-0 z-10 border-b border-gray-800 bg-gray-950/95 backdrop-blur px-4 py-3 flex items-center gap-3">
+      <div className="sticky top-[var(--nav-h)] z-10 border-b border-gray-800 bg-gray-950/95 backdrop-blur px-4 py-3 flex items-center gap-3">
         <Link href="/dashboard" className="text-gray-500 hover:text-white transition text-sm">← Dashboard</Link>
         <span className="text-gray-700">|</span>
         <span className="text-2xl">🍎</span>

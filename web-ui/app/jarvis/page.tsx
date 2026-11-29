@@ -16,6 +16,7 @@ const AgentDashboard = dynamic(() => import('@/components/AgentDashboard'), { ss
 import { collectRecognitionTranscript, findWakePhrase } from '@/lib/voice-runtime'
 import { JARVIS_QUICK_ACTIONS } from '@/lib/quick-actions'
 import { MARK_LIV_ACTIONS } from '@/lib/mark-liv-actions'
+import { startVisibleInterval } from '@/lib/use-visible-interval'
 
 // Web Speech API type shims
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -26,6 +27,18 @@ const getSR = (): (new () => Any) | null => {
   const w = window as Any
   return w.SpeechRecognition || w.webkitSpeechRecognition || null
 }
+
+// Mic/speech hint: an insecure origin (plain http on a remote host) blocks the
+// mic outright; on a secure origin the browser itself lacks speech support.
+const micUnsupportedHint = (): string =>
+  typeof window !== 'undefined' && window.isSecureContext
+    ? '🎤 This browser does not support speech recognition — try Chrome, Edge or Safari.'
+    : '🎤 Mic requires a secure connection — open GhostForge over HTTPS.'
+
+// Orb audio level: limit re-renders to ~10/s and only on a visible change.
+const AUDIO_LEVEL_MIN_INTERVAL_MS = 100
+const AUDIO_LEVEL_MIN_DELTA = 0.03
+const CLIPBOARD_WATCH_KEY = 'gf_clipboard_watch'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -796,10 +809,11 @@ function HardwareMetrics({ isMobile }: { isMobile: boolean }) {
     }
 
     void loadMetrics()
-    const timer = setInterval(() => { void loadMetrics() }, 5000)
+    // /api/dashboard is heavy (git, gh, probes): poll gently and only while visible.
+    const stopPolling = startVisibleInterval(() => { void loadMetrics() }, 30_000)
     return () => {
       mounted = false
-      clearInterval(timer)
+      stopPolling()
     }
   }, [isMobile])
 
@@ -884,6 +898,8 @@ export default function JarvisPage() {
   const [speechLang, setSpeechLang]         = useState('en-US')
   const [detectedLang, setDetectedLang]     = useState('en')
   const [clipboardPanel, setClipboardPanel] = useState<ClipboardPanelState>({ text: '', visible: false })
+  // Clipboard watching is opt-in: reading it prompts for permission and can surface copied secrets.
+  const [clipboardWatchEnabled, setClipboardWatchEnabled] = useState(false)
   const [interruptFlash, setInterruptFlash] = useState(false)
   // ── Clicky state ──────────────────────────────────────────────────────────────
   const [clickyPoint, setClickyPoint] = useState<{ x: number; y: number; label?: string | null } | null>(null)
@@ -929,6 +945,9 @@ export default function JarvisPage() {
   const audioAnalyserRef = useRef<AnalyserNode | null>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
   const audioAnimFrameRef = useRef<number | null>(null)
+  const audioStreamRef = useRef<MediaStream | null>(null)
+  const audioStreamOwnedRef = useRef(false)
+  const audioAnalyserGenRef = useRef(0)
 
   const recognitionRef     = useRef<Any>(null)
   const wakeRecognitionRef = useRef<Any>(null)
@@ -975,6 +994,7 @@ export default function JarvisPage() {
     setOfflineMode(localStorage.getItem('gf_offline') === 'true')
     setHotwordEnabled(localStorage.getItem('gf_hotword') === 'true')
     setHandsFreeEnabled(localStorage.getItem('gf_handsfree') === 'true')
+    try { setClipboardWatchEnabled(localStorage.getItem(CLIPBOARD_WATCH_KEY) === 'true') } catch { /* storage blocked */ }
     setVoiceEngine((localStorage.getItem('gf_voiceEngine') as VoiceEngine) || 'browser')
      // Load Gemini Live voice settings
      try {
@@ -1112,9 +1132,40 @@ export default function JarvisPage() {
   }, [])
 
   // ── Audio level analyser for orb visualization ──────────────────────────────
-  const startAudioAnalyser = useCallback(async () => {
+  const stopAudioAnalyser = useCallback(() => {
+    audioAnalyserGenRef.current += 1
+    if (audioAnimFrameRef.current) {
+      cancelAnimationFrame(audioAnimFrameRef.current)
+      audioAnimFrameRef.current = null
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {})
+      audioContextRef.current = null
+    }
+    // Only stop tracks the analyser opened itself; a caller-provided stream
+    // (e.g. micStreamRef) is released by its owner.
+    if (audioStreamRef.current && audioStreamOwnedRef.current) {
+      audioStreamRef.current.getTracks().forEach(t => t.stop())
+    }
+    audioStreamRef.current = null
+    audioStreamOwnedRef.current = false
+    audioAnalyserRef.current = null
+    setAudioLevel(0)
+  }, [])
+
+  const startAudioAnalyser = useCallback(async (existingStream?: MediaStream | null) => {
+    stopAudioAnalyser()
+    const gen = audioAnalyserGenRef.current
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const owned = !existingStream
+      const stream = existingStream ?? await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (gen !== audioAnalyserGenRef.current) {
+        // Stopped while waiting for the mic — don't leak the stream we opened.
+        if (owned) stream.getTracks().forEach(t => t.stop())
+        return
+      }
+      audioStreamRef.current = stream
+      audioStreamOwnedRef.current = owned
       const ctx = new AudioContext()
       const source = ctx.createMediaStreamSource(stream)
       const analyser = ctx.createAnalyser()
@@ -1125,33 +1176,29 @@ export default function JarvisPage() {
       audioAnalyserRef.current = analyser
 
       const dataArray = new Uint8Array(analyser.frequencyBinCount)
-      const tick = () => {
+      let lastLevel = 0
+      let lastUpdate = 0
+      const tick = (now: number) => {
         analyser.getByteFrequencyData(dataArray)
         // Average the lower frequencies (voice range: 85-300Hz)
         let sum = 0
         const bins = Math.min(16, dataArray.length)
         for (let i = 0; i < bins; i++) sum += dataArray[i]
-        setAudioLevel(sum / bins / 255) // 0..1
+        const level = sum / bins / 255 // 0..1
+        // Throttle re-renders: at most ~10/s, and only on a visible change
+        if (now - lastUpdate >= AUDIO_LEVEL_MIN_INTERVAL_MS
+          && (Math.abs(level - lastLevel) > AUDIO_LEVEL_MIN_DELTA || (level === 0 && lastLevel !== 0))) {
+          lastLevel = level
+          lastUpdate = now
+          setAudioLevel(level)
+        }
         audioAnimFrameRef.current = requestAnimationFrame(tick)
       }
       audioAnimFrameRef.current = requestAnimationFrame(tick)
     } catch {
       // Mic access denied — no visual feedback, but still works
     }
-  }, [])
-
-  const stopAudioAnalyser = useCallback(() => {
-    if (audioAnimFrameRef.current) {
-      cancelAnimationFrame(audioAnimFrameRef.current)
-      audioAnimFrameRef.current = null
-    }
-    if (audioContextRef.current) {
-      audioContextRef.current.close().catch(() => {})
-      audioContextRef.current = null
-    }
-    audioAnalyserRef.current = null
-    setAudioLevel(0)
-  }, [])
+  }, [stopAudioAnalyser])
 
   // ── Mic pause/resume — stop listening while JARVIS thinks/speaks (prevents echo) ──
 
@@ -1302,6 +1349,7 @@ export default function JarvisPage() {
       window.speechSynthesis?.removeEventListener('voiceschanged', loadVoices)
       recognitionRef.current?.stop()
       wakeRecognitionRef.current?.stop()
+      stopAudioAnalyser()
       if (micStreamRef.current) {
         micStreamRef.current.getTracks().forEach(t => t.stop())
         micStreamRef.current = null
@@ -1337,8 +1385,8 @@ export default function JarvisPage() {
     }
 
     void checkInbox()
-    const timer = window.setInterval(checkInbox, 20000)
-    return () => { cancelled = true; window.clearInterval(timer) }
+    const stopPolling = startVisibleInterval(() => { void checkInbox() }, 20000)
+    return () => { cancelled = true; stopPolling() }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -1450,6 +1498,7 @@ export default function JarvisPage() {
   }, [])
 
   useEffect(() => {
+    if (!clipboardWatchEnabled) return
     if (platform.isMobile || typeof navigator === 'undefined' || !navigator.clipboard?.readText) return
 
     let active = true
@@ -1490,8 +1539,10 @@ export default function JarvisPage() {
       active = false
       if (clipboardWatchRef.current) clearInterval(clipboardWatchRef.current)
       if (dismissTimer) clearTimeout(dismissTimer)
+      // Re-prime on next enable so an old clipboard value isn't surfaced.
+      clipboardPrimedRef.current = false
     }
-  }, [platform.isMobile])
+  }, [platform.isMobile, clipboardWatchEnabled])
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -2298,8 +2349,7 @@ export default function JarvisPage() {
   const startListening = useCallback(async () => {
     const SR = getSR()
     if (!SR) {
-      const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1'
-      toast('error', isLocal ? '🎤 Speech recognition not supported — use Chrome or Edge.' : '🎤 Mic requires HTTPS — use localhost:3001')
+      toast('error', micUnsupportedHint())
       return
     }
 
@@ -2346,7 +2396,7 @@ export default function JarvisPage() {
     modeRef.current = 'listening'
     setMode('listening')
     setLiveTranscript('')
-    startAudioAnalyser()
+    void startAudioAnalyser(micStream)
 
     const createAndStart = () => {
       if (!listeningRequestedRef.current || micPausedRef.current) return
@@ -2565,8 +2615,7 @@ export default function JarvisPage() {
 
     // Verify mic API is available before enabling wake word
     if (!navigator.mediaDevices?.getUserMedia) {
-      const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1'
-      toast('error', isLocal ? '🎤 Speech recognition not supported — use Chrome or Edge.' : '🎤 Mic requires HTTPS — use localhost:3001')
+      toast('error', micUnsupportedHint())
       return
     }
 
@@ -2936,6 +2985,28 @@ export default function JarvisPage() {
                     <span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all ${handsFreeEnabled ? 'start-7' : 'start-1'}`} />
                   </button>
                 </div>
+                {!platform.isMobile && (
+                  <div className="mt-3 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm text-zinc-300">📋 Clipboard Intelligence</p>
+                      <p className="text-xs text-zinc-500">Offer actions on copied text (reads your clipboard)</p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Toggle clipboard intelligence"
+                      aria-pressed={clipboardWatchEnabled}
+                      onClick={() => {
+                        const next = !clipboardWatchEnabled
+                        setClipboardWatchEnabled(next)
+                        if (!next) setClipboardPanel(prev => ({ ...prev, visible: false }))
+                        try { localStorage.setItem(CLIPBOARD_WATCH_KEY, String(next)) } catch { /* storage blocked */ }
+                      }}
+                      className={`relative h-6 w-12 rounded-full transition-colors ${clipboardWatchEnabled ? 'bg-cyan-600' : 'bg-zinc-700'}`}
+                    >
+                      <span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all ${clipboardWatchEnabled ? 'start-7' : 'start-1'}`} />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Voice selector */}

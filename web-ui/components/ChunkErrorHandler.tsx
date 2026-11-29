@@ -1,33 +1,15 @@
 'use client'
 import { useEffect, useState } from 'react'
-
-const RELOAD_KEY = 'gf_chunk_reload_count'
-const MAX_RELOADS = 3
-
-function isChunkError(message: string) {
-  return (
-    message.includes('ChunkLoadError') ||
-    message.includes('Loading chunk') ||
-    message.includes('Failed to fetch dynamically imported module')
-  )
-}
-
-function bumpReloadCount(): number {
-  let count = 0
-  try {
-    count = parseInt(sessionStorage.getItem(RELOAD_KEY) || '0', 10) || 0
-  } catch { /* storage unavailable */ }
-  count += 1
-  try {
-    sessionStorage.setItem(RELOAD_KEY, String(count))
-  } catch { /* ignore */ }
-  return count
-}
+import { clearChunkReloads, isChunkError, scheduleChunkReloadReset, tryChunkReload } from '@/lib/chunk-reload'
 
 export function ChunkErrorHandler() {
   const [exhausted, setExhausted] = useState(false)
 
   useEffect(() => {
+    // The app mounted fine: forget earlier reloads once it has stayed up a bit
+    // (cancelled as soon as another chunk error shows up).
+    const cancelReset = scheduleChunkReloadReset()
+
     const handleError = (event: ErrorEvent) => {
       if (isChunkError(event.message ?? '')) {
         console.warn('[GF] Chunk load error — reloading')
@@ -45,21 +27,20 @@ export function ChunkErrorHandler() {
     }
 
     const handleChunkReload = () => {
-      const count = bumpReloadCount()
-      if (count > MAX_RELOADS) {
+      cancelReset()
+      if (!tryChunkReload()) {
         // Give up auto-reloading — show a manual fallback instead so we
         // don't loop forever.
         console.warn('[GF] Chunk load kept failing — showing fallback screen')
         setExhausted(true)
-        return
       }
-      window.location.reload()
     }
 
     window.addEventListener('error', handleError)
     window.addEventListener('unhandledrejection', handleUnhandledRejection)
 
     return () => {
+      cancelReset()
       window.removeEventListener('error', handleError)
       window.removeEventListener('unhandledrejection', handleUnhandledRejection)
     }
@@ -79,7 +60,7 @@ export function ChunkErrorHandler() {
         <button
           type="button"
           onClick={() => {
-            try { sessionStorage.removeItem(RELOAD_KEY) } catch { /* ignore */ }
+            clearChunkReloads()
             window.location.reload()
           }}
           className="mt-6 w-full rounded-xl bg-sky-600 py-3 text-sm font-medium text-white transition-colors hover:bg-sky-500"

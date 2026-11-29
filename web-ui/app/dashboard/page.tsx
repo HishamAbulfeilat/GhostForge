@@ -728,7 +728,7 @@ export default function DashboardPage() {
       style={{ backgroundImage: 'radial-gradient(ellipse 80% 60% at 50% -10%, #00274a33, transparent)' }}
     >
       {/* ── Header ── */}
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#030712]/90 px-4 py-2.5 backdrop-blur">
+      <header className="sticky top-[var(--nav-h)] z-10 flex flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#030712]/90 px-4 py-2.5 backdrop-blur">
         <Link
           href="/chat"
           className="rounded p-1 text-gray-500 transition hover:text-white"
