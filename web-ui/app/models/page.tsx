@@ -187,7 +187,7 @@ export default function ModelsPage() {
         </div>
       )}
 
-      <header className="sticky top-0 z-20 border-b border-blue-500/15 bg-[#030712]/90 backdrop-blur">
+      <header className="sticky top-[var(--nav-h)] z-20 border-b border-blue-500/15 bg-[#030712]/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6">
           <Link href="/dashboard" className="text-xs font-mono text-blue-400/60 transition hover:text-blue-300">← DASHBOARD</Link>
           <span className="text-blue-400/20">|</span>

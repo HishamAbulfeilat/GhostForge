@@ -42,6 +42,11 @@ export default function XTermWrapper({ sendCommandRef, reconnectRef, activateRef
   const wsRef = useRef<WebSocket | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const isDisposedRef = useRef(false)
+  // Guards against overlapping connect() calls while /api/pty-token is in flight
+  // (each would otherwise open its own WebSocket). The attempt counter lets a
+  // stale attempt (unmounted mid-await) bail out.
+  const connectingRef = useRef(false)
+  const connectAttemptRef = useRef(0)
 
   // ── Store onStatusChange in a ref so connect() never changes when the
   //    parent re-renders with a new inline arrow function.
@@ -55,7 +60,11 @@ export default function XTermWrapper({ sendCommandRef, reconnectRef, activateRef
   }, []) // stable — reads from ref, no deps
 
   const connect = useCallback(async (term: Terminal, fit: FitAddon) => {
-    if (isDisposedRef.current) return
+    if (isDisposedRef.current || connectingRef.current) return
+    connectingRef.current = true
+    const attempt = ++connectAttemptRef.current
+    const isStale = () => isDisposedRef.current || attempt !== connectAttemptRef.current
+    const done = () => { if (attempt === connectAttemptRef.current) connectingRef.current = false }
     // Close existing connection
     wsRef.current?.close()
     wsRef.current = null
@@ -66,12 +75,20 @@ export default function XTermWrapper({ sendCommandRef, reconnectRef, activateRef
     let bridgeToken = ''
     try {
       const res = await fetch('/api/pty-token')
+      if (isStale()) return
+      if (res.status === 503) {
+        // No bridge on this server (e.g. Linux/Docker deploy without the desktop bridge)
+        notifyStatus('error')
+        term.write('\r\n\x1b[31m[The terminal needs the desktop bridge, which isn\'t running on this server.]\x1b[0m\r\n')
+        return
+      }
       if (!res.ok) {
         notifyStatus('error')
         term.write('\r\n\x1b[31m[Auth failed — are you logged in?]\x1b[0m\r\n')
         return
       }
       const d = await res.json() as { token?: string; error?: string }
+      if (isStale()) return
       bridgeToken = d.token ?? ''
       if (!bridgeToken) {
         notifyStatus('error')
@@ -80,9 +97,12 @@ export default function XTermWrapper({ sendCommandRef, reconnectRef, activateRef
         return
       }
     } catch {
+      if (isStale()) return
       notifyStatus('error')
       term.write('\r\n\x1b[31m[Cannot reach server]\x1b[0m\r\n')
       return
+    } finally {
+      done()
     }
 
     const ws = new WebSocket(getPtyUrl(bridgeToken, term.cols, term.rows))
@@ -268,6 +288,10 @@ export default function XTermWrapper({ sendCommandRef, reconnectRef, activateRef
 
     return () => {
       isDisposedRef.current = true
+      // Invalidate any connect() still awaiting the token, and free the guard
+      // so a remount (e.g. React strict mode) can connect again.
+      connectAttemptRef.current += 1
+      connectingRef.current = false
       window.removeEventListener('resize', onResize)
       wsRef.current?.close()
       wsRef.current = null

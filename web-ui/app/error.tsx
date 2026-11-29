@@ -1,15 +1,12 @@
 'use client'
 import { useEffect } from 'react'
+import { isChunkError, tryChunkReload } from '@/lib/chunk-reload'
 
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
-    // Auto-recover from chunk load errors
-    if (
-      error?.message?.includes('ChunkLoadError') ||
-      error?.message?.includes('Loading chunk') ||
-      error?.name === 'ChunkLoadError'
-    ) {
-      window.location.reload()
+    // Auto-recover from chunk load errors (shared, loop-guarded reload budget)
+    if (isChunkError(error?.message ?? '', error?.name)) {
+      tryChunkReload()
     }
   }, [error])
 

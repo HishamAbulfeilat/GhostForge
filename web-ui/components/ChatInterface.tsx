@@ -7,6 +7,7 @@ import { CommandPanel } from '@/components/CommandPanel'
 import { DeviceStatus } from '@/components/DeviceStatus'
 import { MessageBubble, type ChatMessage } from '@/components/MessageBubble'
 import { safeGetJSON, safeRemove, safeSet } from '@/lib/storage'
+import { startVisibleInterval } from '@/lib/use-visible-interval'
 import type { DeviceStatusState } from '@/components/DeviceStatus'
 
 const QUICK_COMMANDS = [
@@ -137,8 +138,7 @@ export function ChatInterface() {
       })
     }
     checkBridge()
-    const interval = setInterval(checkBridge, 15000)
-    return () => clearInterval(interval)
+    return startVisibleInterval(checkBridge, 15000)
   }, [])
 
   const payloadMessages = useMemo(
@@ -283,7 +283,7 @@ export function ChatInterface() {
   }
 
   return (
-    <div className="mx-auto flex h-screen max-w-2xl flex-col overflow-hidden bg-gray-950/80 bg-grid bg-[size:22px_22px]">
+    <div className="mx-auto flex h-dvh max-w-2xl flex-col overflow-hidden bg-gray-950/80 bg-grid bg-[size:22px_22px]">
       <div className="border-b border-gray-800 bg-gray-950/95 px-4 py-3 backdrop-blur">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -385,7 +385,7 @@ export function ChatInterface() {
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="border-t border-gray-800 bg-gray-950/95 px-4 py-3 backdrop-blur">
+      <div className="border-t border-gray-800 bg-gray-950/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur">
         <div className="flex gap-2">
           {hasVoice && (
             <button type="button"

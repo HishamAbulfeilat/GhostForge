@@ -67,7 +67,7 @@ export default function SettingsPage() {
   return (
     <div className="min-h-[100dvh] bg-[#030712]" style={{ backgroundImage: 'radial-gradient(ellipse 80% 40% at 50% -5%, #1a0a0050, transparent)' }}>
       {/* ── Header ── */}
-      <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-white/[0.06] bg-[#030712]/90 px-4 py-2.5 backdrop-blur">
+      <header className="sticky top-[var(--nav-h)] z-10 flex items-center gap-2 border-b border-white/[0.06] bg-[#030712]/90 px-4 py-2.5 backdrop-blur">
         <Link href="/dashboard" className="text-gray-500 hover:text-white transition text-lg leading-none">‹</Link>
         <span className="text-sm font-bold text-white">👻 GhostForge</span>
         <span className="text-[10px] font-mono text-gray-600 hidden sm:block">SETTINGS · AI MODELS</span>
