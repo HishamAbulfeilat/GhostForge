@@ -39,12 +39,19 @@ function ensureServer(): boolean {
   const serverPath = locateMcpServer()
   if (!serverPath) return false
 
-  mcpProcess = spawn('node', [serverPath], {
+  const child = spawn('node', [serverPath], {
     stdio: ['pipe', 'pipe', 'pipe'],
   })
+  mcpProcess = child
 
-  mcpProcess.stdout?.on('data', (chunk: Buffer) => {
-    const lines = chunk.toString().split('\n')
+  // JSON-RPC messages are newline-delimited, but a 'data' chunk can end in
+  // the middle of one: keep the partial tail until the rest arrives.
+  let buf = ''
+  child.stdout?.on('data', (chunk: Buffer) => {
+    buf += chunk.toString()
+    const lines = buf.split('\n')
+    buf = lines.pop() ?? ''
+    if (buf.length > 16 * 1024 * 1024) buf = '' // never buffer an unbounded line
     for (const line of lines) {
       if (!line.trim()) continue
       let msg: { id?: number; result?: unknown; error?: { message?: string } }
@@ -57,16 +64,24 @@ function ensureServer(): boolean {
     }
   })
 
-  mcpProcess.stderr?.on('data', (chunk: Buffer) => {
+  child.stderr?.on('data', (chunk: Buffer) => {
     stderrTail = (stderrTail + chunk.toString()).slice(-2000)
   })
 
-  mcpProcess.on('exit', () => {
+  const reset = (reason: string) => {
+    // Only the current process may reset shared state (an old one exiting
+    // after a restart must not clear the new one).
+    if (mcpProcess !== child) return
     mcpReady = false
     mcpProcess = null
-    for (const [, p] of pending) p.reject(new Error('MCP server exited'))
+    for (const [, p] of pending) p.reject(new Error(reason))
     pending.clear()
-  })
+  }
+
+  // Without an 'error' listener a failed spawn (e.g. ENOENT) crashes the process.
+  child.on('error', (err) => reset(`MCP server failed: ${err.message}`))
+  child.stdin?.on('error', () => { /* EPIPE after the server died; 'exit' handles cleanup */ })
+  child.on('exit', () => reset('MCP server exited'))
 
   mcpReady = true
   return true

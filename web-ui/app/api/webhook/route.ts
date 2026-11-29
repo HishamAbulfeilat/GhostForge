@@ -11,6 +11,8 @@ import { POST as jarvisPost } from '../jarvis/route'
 const CONFIG_DIR = path.join(homedir(), '.ghostforge')
 const WEBHOOKS_FILE = path.join(CONFIG_DIR, 'webhooks.json')
 const LOG_FILE = path.join(CONFIG_DIR, 'webhook-log.json')
+/** GitHub caps deliveries at 25 MB; refuse anything larger before reading it. */
+const MAX_WEBHOOK_BODY_BYTES = 25 * 1024 * 1024
 
 interface WebhookTrigger {
   id: string
@@ -128,7 +130,12 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url)
-  if (searchParams.get('log') === '1') return NextResponse.json(readLog())
+  if (searchParams.get('log') === '1') {
+    // Delivery bodies can carry repo/PR details: admin only, like clearing it.
+    const user = await requirePermission(req, 'admin_tools')
+    if (user instanceof NextResponse) return user
+    return NextResponse.json(readLog())
+  }
   return NextResponse.json(readWebhooks())
 }
 
@@ -140,7 +147,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Trigger config moved to /api/webhook/config' }, { status: 410 })
   }
 
+  // The body is read before the signature check, so cap it first.
+  if (Number(req.headers.get('content-length') || 0) > MAX_WEBHOOK_BODY_BYTES) {
+    return NextResponse.json({ error: 'Payload too large' }, { status: 413 })
+  }
   const rawBody = await req.text().catch(() => '')
+  if (Buffer.byteLength(rawBody, 'utf8') > MAX_WEBHOOK_BODY_BYTES) {
+    return NextResponse.json({ error: 'Payload too large' }, { status: 413 })
+  }
 
   // GitHub deliveries must be HMAC-signed with WEBHOOK_SECRET. Any other
   // delivery reaches JARVIS with server credentials, so it needs either a
@@ -179,9 +193,15 @@ export async function POST(req: NextRequest) {
     body,
   })
 
-  const fanOut = jarvisPrompt ? await fanOutToJarvis(jarvisPrompt) : { prompted: false, status: null }
+  // JARVIS can take a while (model call); GitHub times deliveries out after
+  // 10 s, so acknowledge now and let the prompt run in the background.
+  if (jarvisPrompt) {
+    void fanOutToJarvis(jarvisPrompt)
+      .then(r => { if (!r.prompted) console.error(`[webhook] JARVIS did not accept the ${event} prompt (status ${r.status ?? 'error'})`) })
+      .catch(err => console.error('[webhook] JARVIS fan-out failed:', err))
+  }
 
-  return NextResponse.json({ ok: true, event, prompted: fanOut.prompted, ...(fanOut.status && !fanOut.prompted ? { jarvisStatus: fanOut.status } : {}) })
+  return NextResponse.json({ ok: true, event, queued: Boolean(jarvisPrompt) }, { status: 202 })
 }
 
 export async function DELETE(req: NextRequest) {

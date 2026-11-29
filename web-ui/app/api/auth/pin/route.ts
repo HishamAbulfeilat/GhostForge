@@ -3,7 +3,7 @@ import { createSessionToken, getAccessPin } from '@/lib/auth'
 import { ensureUserStore, getUserByUsername } from '@/lib/users'
 import { getClientIP } from '@/lib/ratelimit'
 import { clearFailedLogins, isLoginBlocked, isPinLoginBlocked, recordFailedPinLogin } from '@/lib/intrusion'
-import { TOO_MANY_ATTEMPTS, failLogin, readJsonBody, safeEqual, setSession } from '@/lib/login'
+import { TOO_MANY_ATTEMPTS, bodyTooLargeResponse, failLogin, readJsonBody, safeEqual, setSession } from '@/lib/login'
 
 const PIN_PAUSED = 'PIN sign-in is paused after too many failed attempts. Try again later or sign in with your username and password.'
 
@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await readJsonBody(req)
+  if (!body) return bodyTooLargeResponse()
   const pin = String(body.pin ?? '').trim()
 
   const admin = safeEqual(pin, getAccessPin())

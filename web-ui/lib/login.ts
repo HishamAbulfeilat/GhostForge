@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'crypto'
 import { AUTH_COOKIE_NAME } from '@/lib/auth'
 import { getClientIP } from '@/lib/ratelimit'
-import { auditLog } from '@/lib/audit'
+import { MAX_AUDIT_USERNAME, MAX_AUDIT_USER_AGENT, auditLog } from '@/lib/audit'
 import { MAX_FAILED_LOGINS, recordFailedLogin, reportUnauthorizedAccess } from '@/lib/intrusion'
 
 // Shared by the two sign-in routes: /api/auth (username and password) and
@@ -22,10 +22,12 @@ export const TOO_MANY_ATTEMPTS = 'Too many failed attempts. Try again later.'
  * is logged as unauthorized access. The caller is anonymous, so this never
  * locks the PC (that would let anyone lock it by guessing badly).
  */
-export async function failLogin(req: NextRequest, username: string, error: string) {
+export async function failLogin(req: NextRequest, rawUsername: string, error: string) {
   const ip = getClientIP(req)
-  const userAgent = req.headers.get('user-agent') || undefined
   const count = recordFailedLogin(ip)
+  // Attacker-controlled strings: keep audit entries small.
+  const username = rawUsername.slice(0, MAX_AUDIT_USERNAME)
+  const userAgent = (req.headers.get('user-agent') || '').slice(0, MAX_AUDIT_USER_AGENT) || undefined
   void auditLog({ level: 'security', event: 'login_failed', ip, userAgent, params: { username }, risk: 50 })
   if (count === MAX_FAILED_LOGINS) {
     void reportUnauthorizedAccess({ reason: `${count} failed logins`, username, ip, userAgent, authenticated: false })
@@ -62,10 +64,31 @@ export function clearSession(req: NextRequest) {
   return response
 }
 
-/** Read a JSON body, treating anything unreadable as empty. */
-export async function readJsonBody(req: NextRequest): Promise<Record<string, unknown>> {
+/** Sign-in bodies are tiny; anything larger is refused before parsing. */
+export const MAX_LOGIN_BODY_BYTES = 16 * 1024
+export const BODY_TOO_LARGE = 'Request body too large'
+
+export function bodyTooLargeResponse() {
+  return NextResponse.json({ error: BODY_TOO_LARGE }, { status: 413 })
+}
+
+/**
+ * Read a JSON body, treating anything unreadable as empty. Returns null when
+ * the body is over MAX_LOGIN_BODY_BYTES (by Content-Length, or by actual size
+ * for chunked bodies) so the caller can answer 413 without parsing it.
+ */
+export async function readJsonBody(req: NextRequest): Promise<Record<string, unknown> | null> {
+  const declared = Number(req.headers.get('content-length') || 0)
+  if (declared > MAX_LOGIN_BODY_BYTES) return null
+  let text: string
   try {
-    const body = await req.json()
+    text = await req.text()
+  } catch {
+    return {}
+  }
+  if (Buffer.byteLength(text, 'utf8') > MAX_LOGIN_BODY_BYTES) return null
+  try {
+    const body = JSON.parse(text)
     return body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
   } catch {
     return {}

@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
     const taskIds = new Map<string, string>()
     for (const task of orderWorkflowTasks(workflow)) {
       const dependencies = resolveWorkflowTaskDependenciesForTask(workflow, task, taskIds)
-      const result = runAgentTeamCommand('add', {
+      const result = await runAgentTeamCommand('add', {
         title: task.title,
         kind: task.kind,
         area: task.area,

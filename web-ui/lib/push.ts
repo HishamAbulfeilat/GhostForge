@@ -11,9 +11,9 @@
  * store subscriptions, but every send reports `configured: false` instead of
  * pretending a notification went out.
  */
-import { mkdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { homedir } from 'os'
+import { readJsonFile, withFileLock, writeJsonAtomic } from './json-store'
 
 export interface PushSubscriptionRecord {
   endpoint: string
@@ -54,21 +54,26 @@ async function readSubscriptions(username: string): Promise<PushSubscriptionReco
   const file = subscriptionsFile(username)
   const cached = _cache.get(file)
   if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.subscriptions
-  try {
-    const parsed = JSON.parse(await readFile(file, 'utf8')) as PushSubscriptionFile
-    const subscriptions = Array.isArray(parsed.subscriptions) ? parsed.subscriptions : []
-    _cache.set(file, { subscriptions, ts: Date.now() })
-    return subscriptions
-  } catch {
-    return []
-  }
+  // Missing file → []; an unreadable file throws rather than being overwritten.
+  const parsed = await readJsonFile<Partial<PushSubscriptionFile> | null>(file, () => ({ subscriptions: [] }))
+  const subscriptions = Array.isArray(parsed?.subscriptions) ? parsed.subscriptions : []
+  _cache.set(file, { subscriptions, ts: Date.now() })
+  return subscriptions
 }
 
 async function writeSubscriptions(username: string, subscriptions: PushSubscriptionRecord[]): Promise<void> {
   const file = subscriptionsFile(username)
-  await mkdir(join(homedir(), '.ghostforge', 'users', String(username).toLowerCase()), { recursive: true })
-  await writeFile(file, JSON.stringify({ subscriptions }, null, 2), 'utf8')
+  await writeJsonAtomic(file, { subscriptions })
   _cache.set(file, { subscriptions, ts: Date.now() })
+}
+
+/** Locked read-modify-write of a user's subscriptions. */
+function updateSubscriptions(username: string, fn: (subscriptions: PushSubscriptionRecord[]) => PushSubscriptionRecord[]): Promise<PushSubscriptionRecord[]> {
+  return withFileLock(subscriptionsFile(username), async () => {
+    const next = fn(await readSubscriptions(username))
+    await writeSubscriptions(username, next)
+    return next
+  })
 }
 
 /** Minimal structural validation of a browser PushSubscription payload. */
@@ -88,27 +93,23 @@ export async function saveSubscription(
   subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
   userAgent?: string,
 ): Promise<PushSubscriptionRecord[]> {
-  const subscriptions = await readSubscriptions(username)
-  const now = new Date().toISOString()
-  const existing = subscriptions.find(s => s.endpoint === subscription.endpoint)
-  const record: PushSubscriptionRecord = {
-    endpoint: subscription.endpoint,
-    keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
-    createdAt: existing?.createdAt || now,
-    updatedAt: now,
-    userAgent: userAgent || existing?.userAgent,
-  }
-  const next = [...subscriptions.filter(s => s.endpoint !== subscription.endpoint), record]
-  await writeSubscriptions(username, next)
-  return next
+  return updateSubscriptions(username, subscriptions => {
+    const now = new Date().toISOString()
+    const existing = subscriptions.find(s => s.endpoint === subscription.endpoint)
+    const record: PushSubscriptionRecord = {
+      endpoint: subscription.endpoint,
+      keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+      userAgent: userAgent || existing?.userAgent,
+    }
+    return [...subscriptions.filter(s => s.endpoint !== subscription.endpoint), record]
+  })
 }
 
 /** Remove a subscription (or all of them when endpoint is omitted). */
 export async function removeSubscription(username: string, endpoint?: string): Promise<PushSubscriptionRecord[]> {
-  const subscriptions = await readSubscriptions(username)
-  const next = endpoint ? subscriptions.filter(s => s.endpoint !== endpoint) : []
-  await writeSubscriptions(username, next)
-  return next
+  return updateSubscriptions(username, subscriptions => (endpoint ? subscriptions.filter(s => s.endpoint !== endpoint) : []))
 }
 
 export async function listSubscriptions(username: string): Promise<PushSubscriptionRecord[]> {

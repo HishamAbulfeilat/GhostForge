@@ -5,6 +5,7 @@ import { totalmem } from 'os'
 import { buildLocalRuntimeOrder } from './local-runtime'
 import {
   FREE_CATALOG, PROVIDERS, getCustomModel, getOmniRouteKey, getProviderKey, getSavedSelection, isProviderId, omniRouteBaseURL,
+  onProviderSettingsChange,
   type ProviderId,
 } from './providers'
 
@@ -35,6 +36,8 @@ export interface GenerateOpts {
   prompt?: string
   maxTokens?: number
   temperature?: number
+  /** Optional caller cancellation; combined with the per-call SDK timeout. */
+  abortSignal?: AbortSignal
 }
 
 export interface ModelEntry {
@@ -53,11 +56,22 @@ export function makeOmniRouteModel(modelId = 'auto'): LanguageModel {
   return omni.chat(modelId)
 }
 
+/** Per-call cap for AI SDK requests, so a hung provider can't pin a request forever. */
+const SDK_CALL_TIMEOUT_MS = 60_000
+
+/** Timeout signal, combined with the caller's signal when one is given. */
+function sdkAbortSignal(callerSignal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(SDK_CALL_TIMEOUT_MS)
+  if (!callerSignal) return timeout
+  return typeof AbortSignal.any === 'function' ? AbortSignal.any([callerSignal, timeout]) : callerSignal
+}
+
 /** Map GhostForge options onto an AI SDK generateText call */
 function toSdkCall(opts: GenerateOpts, model: LanguageModel) {
   const base = {
     model,
     maxRetries: 0,
+    abortSignal: sdkAbortSignal(opts.abortSignal),
     system: opts.system,
     maxOutputTokens: opts.maxTokens,
     temperature: opts.temperature,
@@ -89,7 +103,7 @@ function toChatMessages(opts: GenerateOpts): Array<{ role: string; content: stri
  * on another Claude model inside the same call.
  */
 async function generateWithAnthropic(apiKey: string, modelId: string, opts: GenerateOpts): Promise<string> {
-  const client = new Anthropic({ apiKey, maxRetries: 0 }) // the chain handles fallback
+  const client = new Anthropic({ apiKey, maxRetries: 0, timeout: 90_000 }) // the chain handles fallback
   const chat = toChatMessages(opts)
   const system = chat.filter(m => m.role === 'system').map(m => m.content).join('\n\n') || undefined
   const messages: Anthropic.Beta.BetaMessageParam[] = []
@@ -119,12 +133,28 @@ async function generateWithAnthropic(apiKey: string, modelId: string, opts: Gene
 
 let anonymousSlots: Promise<void> = Promise.resolve()
 let nextAnonymousRequestAt = 0
+let anonymousQueued = 0
+const ANONYMOUS_SPACING_MS = 15_000
+/** Refuse rather than queue when the anonymous tier would make a caller wait longer than this. */
+const MAX_ANONYMOUS_WAIT_MS = 20_000
+
+export const FREE_AI_BUSY =
+  'The free AI is busy right now (too many requests queued). Add an AI key in Settings → AI Models for faster, reliable replies.'
 
 function waitForAnonymousSlot(): Promise<void> {
+  // Everything without a key shares one global queue spaced 15 s apart; a
+  // long queue would hold requests (and their sockets) for minutes.
+  const expectedWait = Math.max(0, nextAnonymousRequestAt - Date.now()) + anonymousQueued * ANONYMOUS_SPACING_MS
+  if (expectedWait > MAX_ANONYMOUS_WAIT_MS) return Promise.reject(new Error(FREE_AI_BUSY))
+  anonymousQueued++
   const slot = anonymousSlots.then(async () => {
-    const delay = nextAnonymousRequestAt - Date.now()
-    if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
-    nextAnonymousRequestAt = Date.now() + 15_000
+    try {
+      const delay = nextAnonymousRequestAt - Date.now()
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
+      nextAnonymousRequestAt = Date.now() + ANONYMOUS_SPACING_MS
+    } finally {
+      anonymousQueued--
+    }
   })
   anonymousSlots = slot
   return slot
@@ -398,6 +428,14 @@ async function appendLocalModels(chain: ModelEntry[], push: (entry: ModelEntry) 
 // ── Model chain cache (30s TTL per selection) — avoids Ollama ping + dynamic imports per request ──
 const _chainCache = new Map<string, { chain: ModelEntry[]; ts: number }>()
 const CHAIN_CACHE_TTL = 30_000
+
+/** Drop cached chains, e.g. after a key, model selection or custom model is saved. */
+export function clearModelChainCache(): void {
+  _chainCache.clear()
+}
+// providers.ts can't import this module (ai.ts imports providers.ts), so it
+// calls whatever hook is registered here when its settings change.
+onProviderSettingsChange(clearModelChainCache)
 
 // ── OmniRoute health probe (per-URL cache) — skips dead local gateway instead of failing ──
 const OMNI_PROBE_TTL_POSITIVE = 30_000
@@ -680,6 +718,7 @@ export async function generateVision(opts: VisionOpts): Promise<{ text: string; 
       const { text } = await generateText({
         model,
         maxRetries: 0,
+        abortSignal: sdkAbortSignal(),
         messages: [
           ...(opts.system ? [{ role: 'user' as const, content: opts.system }] : []),
           {
@@ -705,6 +744,7 @@ export async function generateVision(opts: VisionOpts): Promise<{ text: string; 
       const { text } = await generateText({
         model,
         maxRetries: 0,
+        abortSignal: sdkAbortSignal(),
         messages: [
           ...(opts.system ? [{ role: 'user' as const, content: opts.system }] : []),
           {

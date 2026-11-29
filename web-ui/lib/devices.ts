@@ -24,10 +24,10 @@
  */
 import { exec } from 'child_process'
 import { promisify } from 'util'
-import { mkdir, readFile, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import { homedir, hostname as osHostname } from 'os'
+import { readJsonFile, withFileLock, writeJsonAtomic } from './json-store'
 
 const execAsync = promisify(exec)
 
@@ -63,22 +63,26 @@ async function readDevices(username: string): Promise<DeviceRecord[]> {
   const file = devicesFile(username)
   const cached = _cache.get(file)
   if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.devices
-  try {
-    const raw = await readFile(file, 'utf8')
-    const parsed = JSON.parse(raw) as DeviceFile
-    const devices = Array.isArray(parsed.devices) ? parsed.devices : []
-    _cache.set(file, { devices, ts: Date.now() })
-    return devices
-  } catch {
-    return []
-  }
+  // Missing file → []; an unreadable file throws rather than being overwritten.
+  const parsed = await readJsonFile<Partial<DeviceFile> | null>(file, () => ({ devices: [] }))
+  const devices = Array.isArray(parsed?.devices) ? parsed.devices : []
+  _cache.set(file, { devices, ts: Date.now() })
+  return devices
 }
 
 async function writeDevices(username: string, devices: DeviceRecord[]): Promise<void> {
   const file = devicesFile(username)
-  await mkdir(join(homedir(), '.ghostforge', 'users', String(username).toLowerCase()), { recursive: true })
-  await writeFile(file, JSON.stringify({ devices }, null, 2), 'utf8')
+  await writeJsonAtomic(file, { devices })
   _cache.set(file, { devices, ts: Date.now() })
+}
+
+/** Locked read-modify-write; `fn` returns the new list, or null to leave the file alone. */
+function updateDevices<T>(username: string, fn: (devices: DeviceRecord[]) => { devices: DeviceRecord[] | null; result: T }): Promise<T> {
+  return withFileLock(devicesFile(username), async () => {
+    const { devices, result } = fn(await readDevices(username))
+    if (devices) await writeDevices(username, devices)
+    return result
+  })
 }
 
 // ── host info (used for local requests & MAC) ──────────────────────────────
@@ -148,36 +152,36 @@ export async function upsertDevice(
     isLocal?: boolean
   },
 ): Promise<DeviceRecord[]> {
-  const devices = await readDevices(username)
-  const now = new Date().toISOString()
-  const idx = devices.findIndex(d => d.id === input.id)
+  return updateDevices(username, devices => {
+    const now = new Date().toISOString()
+    const idx = devices.findIndex(d => d.id === input.id)
 
-  const host = input.hostInfo
-  const mac = input.isLocal && host?.mac ? host.mac : null
-  const hostname = input.isLocal && host?.hostname ? host.hostname : null
+    const host = input.hostInfo
+    const mac = input.isLocal && host?.mac ? host.mac : null
+    const hostname = input.isLocal && host?.hostname ? host.hostname : null
 
-  const record: DeviceRecord = {
-    id: input.id,
-    name: input.name || (input.isLocal && hostname ? hostname : input.platform || 'unknown-device'),
-    ip: input.ip,
-    mac,
-    hostname,
-    ua: input.ua,
-    platform: input.platform,
-    browser: input.browser,
-    model: input.model,
-    details: input.details,
-    isLocal: !!input.isLocal,
-    current: true,
-    firstSeen: idx !== -1 ? devices[idx].firstSeen : now,
-    lastSeen: now,
-  }
+    const record: DeviceRecord = {
+      id: input.id,
+      name: input.name || (input.isLocal && hostname ? hostname : input.platform || 'unknown-device'),
+      ip: input.ip,
+      mac,
+      hostname,
+      ua: input.ua,
+      platform: input.platform,
+      browser: input.browser,
+      model: input.model,
+      details: input.details,
+      isLocal: !!input.isLocal,
+      current: true,
+      firstSeen: idx !== -1 ? devices[idx].firstSeen : now,
+      lastSeen: now,
+    }
 
-  // demote any other "current" device for this user
-  const updated = devices.map(d => (d.id === input.id ? record : { ...d, current: false }))
-  if (idx === -1) updated.push(record)
-  await writeDevices(username, updated)
-  return updated
+    // demote any other "current" device for this user
+    const updated = devices.map(d => (d.id === input.id ? record : { ...d, current: false }))
+    if (idx === -1) updated.push(record)
+    return { devices: updated, result: updated }
+  })
 }
 
 export async function getDevicesForUser(username: string): Promise<DeviceRecord[]> {
@@ -186,18 +190,18 @@ export async function getDevicesForUser(username: string): Promise<DeviceRecord[
 
 /** Mark a device id as the current one (called when its request is seen). */
 export async function markDeviceCurrent(username: string, deviceId: string): Promise<void> {
-  const devices = await readDevices(username)
-  if (!devices.some(d => d.id === deviceId)) return
-  const updated = devices.map(d => ({ ...d, current: d.id === deviceId, lastSeen: new Date().toISOString() }))
-  await writeDevices(username, updated)
+  await updateDevices(username, devices => {
+    if (!devices.some(d => d.id === deviceId)) return { devices: null, result: undefined }
+    const updated = devices.map(d => ({ ...d, current: d.id === deviceId, lastSeen: new Date().toISOString() }))
+    return { devices: updated, result: undefined }
+  })
 }
 
 export async function deleteDevice(username: string, deviceId: string): Promise<boolean> {
-  const devices = await readDevices(username)
-  const next = devices.filter(d => d.id !== deviceId)
-  if (next.length === devices.length) return false
-  await writeDevices(username, next)
-  return true
+  return updateDevices(username, devices => {
+    const next = devices.filter(d => d.id !== deviceId)
+    return next.length === devices.length ? { devices: null, result: false } : { devices: next, result: true }
+  })
 }
 
 export async function deviceFileExists(username: string): Promise<boolean> {

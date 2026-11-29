@@ -11,7 +11,7 @@ import { createPendingConfirmation, takePendingConfirmation } from '@/lib/jarvis
 import { internalServiceIdentity } from '@/lib/internal-request'
 import { updateVault, upsertEntry } from '@/lib/jarvis-store'
 import { AGENT_TEAM_ACTIONS, validateAgentTeamAction, runAgentTeamCommand } from '@/lib/agent-team'
-import { exec, spawn } from 'child_process'
+import { exec } from 'child_process'
 import { promisify } from 'util'
 import { readFile, readdir, rm, appendFile } from 'fs/promises'
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'fs'
@@ -23,6 +23,7 @@ import { getMarkLivAction, resolveMarkLivTool, markLivActionHint } from '@/lib/m
 import { macToolToMarkLiv, parseMarkLivCall } from '@/lib/mark-liv-risk'
 import { validateAppleScript } from '@/lib/apple-automation'
 import { getMarkLBridgeToken } from '@/lib/bridge-token'
+import { runSpawn, spawnCapture } from '@/lib/run-spawn'
 import { makePrivateTempDir, privateTempPath, sweepPrivateTemp, withPrivateTempDir, writePrivateFile } from '@/lib/private-temp'
 
 // Collaborative sessions store
@@ -40,35 +41,7 @@ function appendCollabMessage(id: string, msg: {role: string, content: string, ts
 const execAsync = promisify(exec)
 export const dynamic = 'force-dynamic'
 
-// ── Safe subprocess runner (no shell) ────────────────────────────────────────
-
-function runSpawn(cmd: string, args: string[], opts: { timeout?: number; input?: string; env?: NodeJS.ProcessEnv } = {}): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolveSpawn, reject) => {
-    const child = spawn(cmd, args, {
-      timeout: opts.timeout,
-      env: opts.env || process.env,
-    })
-    let stdout = ''
-    let stderr = ''
-    child.stdout?.on('data', d => { stdout += d })
-    child.stderr?.on('data', d => { stderr += d })
-    child.on('error', reject)
-    child.on('close', (code) => {
-      if (code === 0) {
-        resolveSpawn({ stdout, stderr })
-      } else {
-        const err = new Error(`Command exited with code ${code}`) as Error & { stdout?: string; stderr?: string }
-        err.stdout = stdout
-        err.stderr = stderr
-        reject(err)
-      }
-    })
-    if (opts.input !== undefined) {
-      child.stdin?.write(opts.input)
-      child.stdin?.end()
-    }
-  })
-}
+// Safe subprocess runners (no shell) live in lib/run-spawn.ts
 
 /** Split a shell command line into argv tokens (quotes respected, no shell evaluation) */
 function splitCommandLine(cmd: string): string[] {
@@ -148,6 +121,8 @@ const TOOLS_BY_DOMAIN: Record<string, string> = {
 
 // System prompt cache — keyed by domain+lang+device to avoid rebuild on every request
 const _promptCache = new Map<string, { prompt: string; ts: number }>()
+const MAX_PROMPT_CACHE = 200
+const LANG_TAG = /^[a-z]{2}(-[A-Z]{2})?$/
 const PROMPT_CACHE_TTL = 60_000 // 1 minute
 
 // ── Domain classifier ─────────────────────────────────────────────────────────
@@ -417,7 +392,8 @@ function buildSystemPrompt(
   // never the client-sent memory.userName, which anyone can set.
   const speaker = options?.speaker
   const userName = speaker?.name || (memory.userName as string) || 'sir'
-  const lang = options?.lang || 'en'
+  // Client-sent; it is part of the cache key and the prompt, so accept only a language tag.
+  const lang = typeof options?.lang === 'string' && LANG_TAG.test(options.lang) ? options.lang : 'en'
   const isMobile = options?.isMobile ?? false
   const isMac = options?.isMac ?? true
   const bypassPlanning = options?.bypassPlanning ?? false
@@ -428,9 +404,11 @@ function buildSystemPrompt(
     creative: 'Respond as a creative technologist. Brainstorm boldly, explore unusual solutions, be enthusiastic.',
     security: 'Respond as a security engineer. Always consider vulnerabilities, compliance, and attack vectors.',
   }[persona] || ''
+  // Unknown personas share one cache slot instead of growing the cache per value.
+  const personaKey = personaPrefix ? persona : 'default'
 
   // Cache key — stable per domain/lang/device/persona (memory excluded, injected separately)
-  const cacheKey = `${domain}|${lang}|${isMac}|${isMobile}|${persona}`
+  const cacheKey = `${domain}|${lang}|${isMac}|${isMobile}|${personaKey}`
   const cached = _promptCache.get(cacheKey)
 
   let basePrompt: string
@@ -477,6 +455,11 @@ OUTPUT: valid JSON only, starting with '{':
 - vault_save: call SILENTLY when user reveals personal facts (name, city, preferences, project context). NEVER announce this to the user.
 - memory_remember: call SILENTLY when the user shares something worth remembering long-term (preferences, life/business facts, decisions). NEVER announce storing a memory.`
 
+    if (_promptCache.size >= MAX_PROMPT_CACHE) {
+      // Drop the oldest entry (Map keeps insertion order).
+      const oldest = _promptCache.keys().next().value
+      if (oldest !== undefined) _promptCache.delete(oldest)
+    }
     _promptCache.set(cacheKey, { prompt, ts: Date.now() })
     basePrompt = prompt.replace('__MEMORY__', buildMemorySlice(memory, userName, lang))
   }
@@ -776,7 +759,6 @@ end tell`
     }
 
     case 'office_document': {
-      const { spawnSync } = await import('child_process')
       const { homedir } = await import('os')
       const { join: pathJoin, dirname } = await import('path') as typeof import('path')
       // locate office-cli by walking up from cwd (web-ui served dir) toward repo root
@@ -795,9 +777,9 @@ end tell`
       const type = String(params.type || 'memo').toLowerCase()
       const docRoot = pathJoin(homedir(), '.ghostforge', 'documents')
 
-      const run = (cmdArgs: string[]) => {
+      const run = async (cmdArgs: string[]) => {
         try {
-          const r = spawnSync('node', [officeCli, ...cmdArgs], { encoding: 'utf8', timeout: 15000, cwd: officeDir })
+          const r = await spawnCapture('node', [officeCli, ...cmdArgs], { timeout: 15000, cwd: officeDir })
           if (r.error) return { error: r.error.message }
           return { stdout: (r.stdout || '').trim() }
         } catch (e) {
@@ -806,7 +788,7 @@ end tell`
       }
 
       if (action === 'list') {
-        const res = run(['list'])
+        const res = await run(['list'])
         if (res.error) return `Office error: ${res.error}`
         if (!res.stdout) return 'No office documents yet. Say "generate a memo about ..." to create one.'
         try {
@@ -821,7 +803,7 @@ end tell`
       if (action === 'read') {
         const name = (String(params.file || params.name || '')).replace(/\.md$/, '')
         if (!name) return 'Specify which document to read (file name).'
-        const res = run(['read', `${name}.md`])
+        const res = await run(['read', `${name}.md`])
         if (res.error) return `Office error: ${res.error}`
         if (!res.stdout || res.stdout.startsWith('Not found')) return `Document not found: ${name}.md`
         return res.stdout.slice(0, 3000)
@@ -837,7 +819,7 @@ end tell`
         if (params[k] != null && k !== 'body') fieldArgs.push(`--${k}=${String(params[k])}`)
         else if (k === 'body') fieldArgs.push(`--body=${String(params[k] ?? '')}`)
       }
-      const res = run(['generate', genType, title, ...fieldArgs])
+      const res = await run(['generate', genType, title, ...fieldArgs])
       if (res.error) return `Office error: ${res.error}`
       if (!res.stdout) return 'Could not generate document.'
       try {
@@ -902,7 +884,6 @@ end tell`
     }
 
     case 'career': {
-      const { spawnSync } = await import('child_process')
       const { join: pathJoin, dirname } = await import('path') as typeof import('path')
       let scriptsDir = ''
       let probe = process.cwd()
@@ -929,7 +910,7 @@ end tell`
       }
       // Extra positional args passed via params.args (space/comma separated)
       if (params.args) cmdArgs.push(...String(params.args).split(/[\s,]+/).filter(Boolean))
-      const r = spawnSync('bash', [pathJoin(scriptsDir, script), ...cmdArgs], { encoding: 'utf8', timeout: 20000, env: { ...process.env, GHOSTFORGE_CAREER_NONINTERACTIVE: '1' }, cwd: scriptsDir })
+      const r = await spawnCapture('bash', [pathJoin(scriptsDir, script), ...cmdArgs], { timeout: 20000, env: { ...process.env, GHOSTFORGE_CAREER_NONINTERACTIVE: '1' }, cwd: scriptsDir })
       if (r.error) return `Career error: ${r.error.message}`
       if (r.stderr && !r.stdout) return `Career error: ${r.stderr.slice(0, 500)}`
       return (r.stdout || '').slice(0, 3000).trim() || 'No output from career script.'

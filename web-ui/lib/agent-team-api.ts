@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { execFile, type ExecFileException } from 'node:child_process'
 
 export const DEFAULT_BODY_LIMIT = 1024 * 1024
 export const AGENT_TEAM_COMMAND_TIMEOUT_MS = 15_000
@@ -898,7 +898,45 @@ export async function readRequestJsonWithLimit(request: { body?: ReadableStream<
   }
 }
 
-export function runAgentTeamCommand(action: string, params: AgentTeamRequestPayload = {}, options: { workspaceRoot?: string; stateDirOverride?: string; env?: NodeJS.ProcessEnv; runner?: typeof spawnSync } = {}): AgentTeamCommandResult {
+/** spawnSync-shaped result, so tests can inject a runner and the handling below stays the same. */
+export interface AgentTeamRunResult {
+  stdout?: string | null
+  stderr?: string | null
+  status: number | null
+  error?: Error
+}
+
+export type AgentTeamRunner = (
+  file: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number },
+) => AgentTeamRunResult | Promise<AgentTeamRunResult>
+
+/**
+ * Async replacement for spawnSync, which blocked every other request for up
+ * to the timeout. Non-zero exits come back as `status`; a failure to start,
+ * a timeout (ETIMEDOUT) or an output overflow comes back as `error`.
+ */
+const execFileRunner: AgentTeamRunner = (file, args, options) => new Promise(resolveRun => {
+  const child = execFile(file, args, {
+    cwd: options.cwd,
+    env: options.env,
+    encoding: 'utf8',
+    timeout: options.timeout,
+    maxBuffer: 1024 * 1024,
+    windowsHide: true,
+  }, (err: ExecFileException | null, stdout: string, stderr: string) => {
+    if (!err) return resolveRun({ stdout, stderr, status: 0 })
+    if (typeof err.code === 'number') return resolveRun({ stdout, stderr, status: err.code })
+    if (err.killed && err.signal) {
+      return resolveRun({ stdout, stderr, status: null, error: new Error(`spawn ${file} ETIMEDOUT (${err.signal})`) })
+    }
+    return resolveRun({ stdout, stderr, status: null, error: err })
+  })
+  child.stdin?.end()
+})
+
+export async function runAgentTeamCommand(action: string, params: AgentTeamRequestPayload = {}, options: { workspaceRoot?: string; stateDirOverride?: string; env?: NodeJS.ProcessEnv; runner?: AgentTeamRunner } = {}): Promise<AgentTeamCommandResult> {
   const workspaceRoot = resolveWorkspaceRoot(options.workspaceRoot || repoRootFromLib())
   const env = { ...process.env, ...(options.env || {}) }
   const stateDir = getStateDirectory(workspaceRoot, env.GF_AGENT_STATE || options.stateDirOverride)
@@ -906,11 +944,9 @@ export function runAgentTeamCommand(action: string, params: AgentTeamRequestPayl
 
   try {
     const args = buildAgentTeamCliArgs(action, params)
-    const result = (options.runner || spawnSync)(process.execPath, [path.resolve(workspaceRoot, 'scripts', 'agents', 'team.mjs'), ...args], {
+    const result = await (options.runner || execFileRunner)(process.execPath, [path.resolve(workspaceRoot, 'scripts', 'agents', 'team.mjs'), ...args], {
       cwd: workspaceRoot,
       env,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
       timeout: AGENT_TEAM_COMMAND_TIMEOUT_MS,
     })
     const output = `${result.stdout || ''}${result.stderr || ''}`.trim()

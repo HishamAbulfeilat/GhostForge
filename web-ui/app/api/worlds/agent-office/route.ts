@@ -1,7 +1,7 @@
-import { spawnSync } from 'child_process'
 import { NextRequest, NextResponse } from 'next/server'
 import path from 'path'
 import { requirePermission } from '@/lib/access'
+import { spawnCapture } from '@/lib/run-spawn'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -17,17 +17,15 @@ function repoRoot() {
 // the action and world are fixed strings, never user input.
 function runWorlds(args: string[], timeout: number) {
   const root = repoRoot()
-  return spawnSync(process.execPath, [path.join(root, 'scripts', 'worlds.mjs'), ...args], {
+  return spawnCapture(process.execPath, [path.join(root, 'scripts', 'worlds.mjs'), ...args], {
     cwd: root,
-    encoding: 'utf8',
     timeout,
     windowsHide: true,
-    stdio: 'pipe',
   })
 }
 
-function readWorldStatus() {
-  const result = runWorlds(['status', WORLD, '--json'], 15_000)
+async function readWorldStatus() {
+  const result = await runWorlds(['status', WORLD, '--json'], 15_000)
   if (result.error) throw new Error(`Could not read Agent Office status: ${result.error.message}`)
   const output = String(result.stdout || '').trim()
   let parsed: unknown
@@ -45,7 +43,7 @@ export async function GET(request: NextRequest) {
   const access = await requirePermission(request, 'admin_tools')
   if (access instanceof NextResponse) return access
   try {
-    return NextResponse.json(readWorldStatus(), { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json(await readWorldStatus(), { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unable to read Agent Office status.'
     return NextResponse.json({ error: message }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
@@ -77,7 +75,7 @@ export async function POST(request: NextRequest) {
   if (action === 'start') {
     let status: Record<string, unknown>
     try {
-      status = readWorldStatus()
+      status = await readWorldStatus()
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to read Agent Office status.'
       return NextResponse.json({ error: message }, { status: 503 })
@@ -89,14 +87,14 @@ export async function POST(request: NextRequest) {
   }
 
   // start spawns detached server/ui processes and returns at once; stop kills them.
-  const result = runWorlds([action, WORLD], 30_000)
+  const result = await runWorlds([action, WORLD], 30_000)
   if (result.error || result.status !== 0) {
     const detail = String(result.stderr || result.stdout || '').trim()
     const message = result.error?.message || detail || `Agent Office ${action} exited with status ${result.status}.`
     return NextResponse.json({ error: message }, { status: 500 })
   }
   try {
-    return NextResponse.json({ ok: true, action, ...readWorldStatus() }, { status: action === 'start' ? 202 : 200 })
+    return NextResponse.json({ ok: true, action, ...(await readWorldStatus()) }, { status: action === 'start' ? 202 : 200 })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unable to confirm Agent Office state.'
     return NextResponse.json({ error: message }, { status: 503 })

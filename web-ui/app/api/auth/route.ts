@@ -3,7 +3,7 @@ import { AUTH_COOKIE, createSessionToken, isValidAuthToken } from '@/lib/auth'
 import { ensureUserStore, getUserByUsername, verifyPassword } from '@/lib/users'
 import { getClientIP } from '@/lib/ratelimit'
 import { clearFailedLogins, isLoginBlocked } from '@/lib/intrusion'
-import { TOO_MANY_ATTEMPTS, failLogin, readJsonBody, setSession } from '@/lib/login'
+import { TOO_MANY_ATTEMPTS, bodyTooLargeResponse, failLogin, readJsonBody, setSession } from '@/lib/login'
 
 /**
  * Username and password sign-in. The legacy admin PIN has its own route,
@@ -19,6 +19,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await readJsonBody(req)
+  if (!body) return bodyTooLargeResponse()
   const username = String(body.username ?? '').trim()
   const password = String(body.password ?? '')
 

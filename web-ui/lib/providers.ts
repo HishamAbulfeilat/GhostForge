@@ -112,8 +112,36 @@ function readJSON<T>(file: string, fallback: T): T {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')) as T } catch { return fallback }
 }
 
+// ── Change hook: ai.ts imports this module, so it registers its chain-cache
+// invalidation here instead of being imported (avoids an import cycle).
+const _settingsListeners: Array<() => void> = []
+
+export function onProviderSettingsChange(listener: () => void): void {
+  if (!_settingsListeners.includes(listener)) _settingsListeners.push(listener)
+}
+
+function notifySettingsChanged(): void {
+  for (const listener of _settingsListeners) {
+    try { listener() } catch { /* a listener must not break a save */ }
+  }
+}
+
+// provider-keys.json is read on every getProviderKey/keySource call (several
+// per chat request); cache the parsed file and re-read only when it changes.
+let _keysCache: { mtimeMs: number; keys: Record<string, string> } | null = null
+
 function readStoredKeys(): Record<string, string> {
-  return readJSON<Record<string, string>>(KEYS_PATH, {})
+  let mtimeMs: number
+  try {
+    mtimeMs = fs.statSync(KEYS_PATH).mtimeMs
+  } catch {
+    _keysCache = null
+    return {}
+  }
+  if (_keysCache && _keysCache.mtimeMs === mtimeMs) return _keysCache.keys
+  const keys = readJSON<Record<string, string>>(KEYS_PATH, {})
+  _keysCache = { mtimeMs, keys }
+  return keys
 }
 
 /** A key saved in Settings overrides the environment, so a stale .env key can be fixed from the UI */
@@ -142,12 +170,14 @@ export function keySource(provider: ProviderId): 'none-needed' | 'env' | 'settin
 export function saveProviderKey(provider: ProviderId, key: string): void {
   const env = PROVIDERS[provider].keyEnv
   if (!env) throw new Error(`${PROVIDERS[provider].name} does not use an API key`)
-  const keys = readStoredKeys()
+  const keys = { ...readStoredKeys() }
   if (key.trim()) keys[env] = key.trim()
   else delete keys[env]
   fs.mkdirSync(GF_DIR, { recursive: true })
   fs.writeFileSync(KEYS_PATH, JSON.stringify(keys, null, 2), { mode: 0o600 })
+  _keysCache = null
   _modelCache.delete(provider)
+  notifySettingsChanged()
 }
 
 // ── Saved model selection (shared by chat, JARVIS, TUI) ─────────────────────
@@ -174,6 +204,7 @@ export function clearSelection(): void {
   delete s.activeModel
   fs.mkdirSync(GF_DIR, { recursive: true })
   fs.writeFileSync(SETTINGS_PATH, JSON.stringify(s, null, 2))
+  notifySettingsChanged()
 }
 
 // ── Custom models (any OpenAI-compatible endpoint) ──────────────────────────
@@ -223,6 +254,7 @@ export function saveCustomModel(input: Omit<CustomModel, 'id'> & { id?: string }
   const next = [...list.filter(m => m.id !== id), entry]
   fs.mkdirSync(GF_DIR, { recursive: true })
   fs.writeFileSync(CUSTOM_MODELS_PATH, JSON.stringify(next, null, 2), { mode: 0o600 })
+  notifySettingsChanged()
   const { apiKey, ...rest } = entry
   return { ...rest, hasKey: !!apiKey }
 }
@@ -232,6 +264,7 @@ export function deleteCustomModel(id: string): boolean {
   const next = list.filter(m => m.id !== id)
   if (next.length === list.length) return false
   fs.writeFileSync(CUSTOM_MODELS_PATH, JSON.stringify(next, null, 2), { mode: 0o600 })
+  notifySettingsChanged()
   return true
 }
 
@@ -241,6 +274,7 @@ export function saveSelection(selection: ModelSelection): void {
   s.activeModel = selection.model
   fs.mkdirSync(GF_DIR, { recursive: true })
   fs.writeFileSync(SETTINGS_PATH, JSON.stringify(s, null, 2))
+  notifySettingsChanged()
 }
 
 // ── OmniRoute ───────────────────────────────────────────────────────────────

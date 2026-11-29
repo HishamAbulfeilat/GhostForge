@@ -88,9 +88,12 @@ test('getClientIP uses the socket address that server.js stamps', () => {
 
 test('getClientIP honours proxy headers only behind a trusted proxy', () => {
   const env = { TRUSTED_PROXY: '1', GF_CUSTOM_SERVER: '1' }
-  assert.equal(getClientIP(header({ 'x-real-ip': '1.1.1.1', 'x-gf-remote-addr': '127.0.0.1' }), env), '1.1.1.1')
+  // x-real-ip / cf-connecting-ip pass through many proxies unchanged, so they
+  // are only honoured when TRUSTED_PROXY_HEADER names one explicitly.
+  assert.equal(getClientIP(header({ 'x-real-ip': '1.1.1.1', 'x-gf-remote-addr': '127.0.0.1' }), env), '127.0.0.1')
+  assert.equal(getClientIP(header({ 'x-real-ip': '1.1.1.1' }), { ...env, TRUSTED_PROXY_HEADER: 'x-real-ip' }), '1.1.1.1')
   assert.equal(getClientIP(header({ 'x-forwarded-for': '2.2.2.2, 3.3.3.3', 'x-gf-remote-addr': '127.0.0.1' }), env), '3.3.3.3')
-  assert.equal(getClientIP(header({ 'cf-connecting-ip': '5.5.5.5' }), env), '5.5.5.5')
+  assert.equal(getClientIP(header({ 'cf-connecting-ip': '5.5.5.5' }), { ...env, TRUSTED_PROXY_HEADER: 'cf-connecting-ip' }), '5.5.5.5')
   assert.equal(getClientIP(header({ 'x-gf-remote-addr': '127.0.0.1' }), env), '127.0.0.1')
 })
 

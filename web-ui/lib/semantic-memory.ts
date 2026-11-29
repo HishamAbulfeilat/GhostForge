@@ -9,9 +9,9 @@
  */
 
 import { randomUUID } from 'crypto'
-import { readFile, writeFile, mkdir } from 'fs/promises'
 import { join } from 'path'
 import { homedir } from 'os'
+import { readJsonFile, withFileLock, writeJsonAtomic } from './json-store'
 
 export interface SemanticMemoryRecord {
   id: string
@@ -38,20 +38,20 @@ function storePathFor(username: string): string {
   return join(homedir(), '.ghostforge', 'users', username.toLowerCase(), 'semantic-memory.json')
 }
 
+/** Missing file → []; an unreadable file throws rather than being overwritten. */
 async function loadStore(username: string): Promise<SemanticMemoryRecord[]> {
-  try {
-    const raw = await readFile(storePathFor(username), 'utf8')
-    const data = JSON.parse(raw) as SemanticMemoryRecord[]
-    return Array.isArray(data) ? data : []
-  } catch {
-    return []
-  }
+  const data = await readJsonFile<unknown>(storePathFor(username), () => [])
+  return Array.isArray(data) ? (data as SemanticMemoryRecord[]) : []
 }
 
-async function saveStore(username: string, records: SemanticMemoryRecord[]): Promise<void> {
+/** Locked read-modify-write with an atomic save. */
+function updateStore<T>(username: string, fn: (records: SemanticMemoryRecord[]) => { records?: SemanticMemoryRecord[]; result: T }): Promise<T> {
   const p = storePathFor(username)
-  await mkdir(join(p, '..'), { recursive: true })
-  await writeFile(p, JSON.stringify(records, null, 2), 'utf8')
+  return withFileLock(p, async () => {
+    const { records, result } = fn(await loadStore(username))
+    if (records) await writeJsonAtomic(p, records)
+    return result
+  })
 }
 
 // ── Embeddings ──────────────────────────────────────────────────────────────
@@ -125,9 +125,9 @@ export async function rememberMemory(
   text: string,
   category = 'general',
 ): Promise<{ id: string; embedded: boolean; embeddingModel?: string }> {
-  const records = await loadStore(username)
-  const now = new Date().toISOString()
+  // Embed first (can take seconds) so the file lock is held only for the write.
   const vector = await ollamaEmbed(text)
+  const now = new Date().toISOString()
   const record: SemanticMemoryRecord = {
     id: randomUUID(),
     text,
@@ -136,9 +136,10 @@ export async function rememberMemory(
     updatedAt: now,
     ...(vector ? { vector, vectorDim: vector.length } : {}),
   }
-  records.unshift(record)
-  const capped = records.slice(0, 2000) // hard cap to bound file size
-  await saveStore(username, capped)
+  await updateStore(username, records => ({
+    records: [record, ...records].slice(0, 2000), // hard cap to bound file size
+    result: undefined,
+  }))
   return { id: record.id, embedded: !!vector, embeddingModel: vector ? EMBED_MODEL : undefined }
 }
 
@@ -176,11 +177,10 @@ export async function listMemories(
 }
 
 export async function deleteMemory(username: string, id: string): Promise<boolean> {
-  const records = await loadStore(username)
-  const next = records.filter(r => r.id !== id)
-  if (next.length === records.length) return false
-  await saveStore(username, next)
-  return true
+  return updateStore(username, records => {
+    const next = records.filter(r => r.id !== id)
+    return next.length === records.length ? { result: false } : { records: next, result: true }
+  })
 }
 
 export async function memoryStats(username: string): Promise<SemanticMemoryStats> {
@@ -197,5 +197,5 @@ export async function memoryStats(username: string): Promise<SemanticMemoryStats
 }
 
 export async function clearMemory(username: string): Promise<void> {
-  await saveStore(username, [])
+  await withFileLock(storePathFor(username), () => writeJsonAtomic(storePathFor(username), []))
 }

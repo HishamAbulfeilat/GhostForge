@@ -46,7 +46,7 @@ const stubs = {
     verifyPassword: (password, hash) => hash === `pw:${password}`,
   },
   '@/lib/ratelimit': { getClientIP: req => req.headers.get('x-test-ip') || 'local' },
-  '@/lib/audit': { auditLog: async () => {} },
+  '@/lib/audit': { auditLog: async () => {}, MAX_AUDIT_USERNAME: 64, MAX_AUDIT_USER_AGENT: 256 },
   '@/lib/intrusion': {
     MAX_FAILED_LOGINS: 5,
     isLoginBlocked: ip => (state.failures.get(ip) || 0) >= 5,
@@ -95,6 +95,7 @@ function post(handler, body, ip = 'local') {
     headers: new Map(Object.entries({ 'user-agent': 'node-test', 'x-test-ip': ip })),
     cookies: { get: () => undefined },
     async json() { if (body === undefined) throw new SyntaxError('no body'); return body },
+    async text() { return body === undefined ? '' : JSON.stringify(body) },
   })
 }
 
