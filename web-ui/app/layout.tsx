@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { IBM_Plex_Sans, JetBrains_Mono, Space_Grotesk } from 'next/font/google'
+import localFont from 'next/font/local'
 import './globals.css'
 import { Providers } from './providers'
 import { Navbar } from '@/components/Navbar'
@@ -7,15 +7,32 @@ import { ChunkErrorHandler } from '@/components/ChunkErrorHandler'
 import CommandPalette from '@/components/CommandPalette'
 import PWAInstallBanner from '@/components/PWAInstallBanner'
 
-const mono = JetBrains_Mono({
-  subsets: ['latin'],
+// Fonts are self-hosted (app/fonts, SIL Open Font License) so builds never
+// depend on Google Fonts answering: a bad Google response used to fail the
+// whole production build inside next/font.
+const mono = localFont({
+  src: './fonts/jetbrains-mono-latin.woff2',
+  weight: '100 800',
   variable: '--font-mono',
   display: 'swap',
+  fallback: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
 })
 
 // Job Hunter / Setup design (Claude Design canvas): display + body faces
-const display = Space_Grotesk({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-display', display: 'swap' })
-const plex = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-plex', display: 'swap' })
+const display = localFont({
+  src: './fonts/space-grotesk-latin.woff2',
+  weight: '500 700',
+  variable: '--font-display',
+  display: 'swap',
+  fallback: ['system-ui', 'sans-serif'],
+})
+const plex = localFont({
+  src: './fonts/ibm-plex-sans-latin.woff2',
+  weight: '400 600',
+  variable: '--font-plex',
+  display: 'swap',
+  fallback: ['system-ui', 'sans-serif'],
+})
 
 export const metadata: Metadata = {
   title: 'G.F.A.I. — GhostForge AI',
