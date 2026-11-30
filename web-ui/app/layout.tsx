@@ -11,7 +11,7 @@ import PWAInstallBanner from '@/components/PWAInstallBanner'
 // depend on Google Fonts answering: a bad Google response used to fail the
 // whole production build inside next/font.
 const mono = localFont({
-  src: './fonts/jetbrains-mono-latin.woff2',
+  src: './_fonts/jetbrains-mono-latin.woff2',
   weight: '100 800',
   variable: '--font-mono',
   display: 'swap',
@@ -20,14 +20,14 @@ const mono = localFont({
 
 // Job Hunter / Setup design (Claude Design canvas): display + body faces
 const display = localFont({
-  src: './fonts/space-grotesk-latin.woff2',
+  src: './_fonts/space-grotesk-latin.woff2',
   weight: '500 700',
   variable: '--font-display',
   display: 'swap',
   fallback: ['system-ui', 'sans-serif'],
 })
 const plex = localFont({
-  src: './fonts/ibm-plex-sans-latin.woff2',
+  src: './_fonts/ibm-plex-sans-latin.woff2',
   weight: '400 600',
   variable: '--font-plex',
   display: 'swap',

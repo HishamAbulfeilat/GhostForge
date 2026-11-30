@@ -10,3 +10,6 @@ in `app/layout.tsx` so production builds don't need to reach Google Fonts.
 | `ibm-plex-sans-latin.woff2` | IBM Plex Sans | 400 to 600 | SIL Open Font License 1.1 |
 
 Downloaded from Google Fonts (fonts.gstatic.com) on 2026-11-30.
+
+The folder name starts with an underscore so the App Router treats it as private
+and the middleware coverage test does not read it as a page section.

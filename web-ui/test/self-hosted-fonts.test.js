@@ -14,7 +14,7 @@ test('the root layout loads its fonts locally, not from Google Fonts', () => {
 })
 
 test('every local font file the layout names exists and is a woff2 file', () => {
-  const files = [...layout.matchAll(/src: '\.\/(fonts\/[^']+\.woff2)'/g)].map(m => m[1])
+  const files = [...layout.matchAll(/src: '\.\/(_fonts\/[^']+\.woff2)'/g)].map(m => m[1])
   assert.equal(files.length, 3)
   for (const rel of files) {
     const buf = fs.readFileSync(path.join(root, 'app', rel))
