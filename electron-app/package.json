@@ -29,22 +29,22 @@
   "dependencies": {
     "electron-store": "^8.1.0",
     "mammoth": "^1.12.0",
-    "node-screenshots": "^0.0.12",
+    "node-screenshots": "^0.2.8",
     "pdf-parse": "^1.1.4",
-    "playwright": "^1.62.0",
+    "playwright": "^1.65.1",
     "sharp": "^0.35.4",
-    "systeminformation": "^5.33.1",
+    "systeminformation": "^5.33.28",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
-    "@capacitor/android": "^8.5.2",
-    "@capacitor/cli": "^8.4.3",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.5.2",
-    "@capacitor/ios": "^8.5.2",
+    "@capacitor/ios": "^8.6.3",
     "@electron/notarize": "^2.5.0",
     "@types/node": "^20.11.5",
     "electron": "^44.9.1",
-    "electron-builder": "^26.15.3",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.3.3"
   },
   "overrides": {
