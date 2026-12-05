@@ -92,7 +92,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep results as an artifact (private repo)
         if: ${{ always() && steps.repo.outputs.private != 'false' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: codeql-${{ matrix.language }}
           path: codeql-results/
