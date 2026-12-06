@@ -38,10 +38,10 @@
     "package": "npm run build"
   },
   "devDependencies": {
-    "@types/node": "^24.13.3",
+    "@types/node": "^26.6.11",
     "@types/vscode": "^1.125.0",
     "esbuild": "^0.25.12",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   },
   "contributes": {
     "commands": [
