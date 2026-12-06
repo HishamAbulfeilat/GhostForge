@@ -13,7 +13,7 @@ browser-use
 # Page actions (extract, screenshot, click, fill-form, search). Same bound as
 # vendor/mark-liv. After install run once: python -m playwright install chromium
 # (or have Google Chrome installed; it is used as a fallback).
-playwright>=1.65.2,<2
+playwright>=1.65.3,<2
 huggingface_hub
 httpx
 
