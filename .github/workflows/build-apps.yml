@@ -115,7 +115,7 @@ jobs:
           # No certificate: build unsigned. CSC_LINK is left unset so electron-builder
           # skips signing instead of trying to resolve an empty path.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ghostforge-${{ matrix.name }}
           path: ${{ matrix.files }}
@@ -187,7 +187,7 @@ jobs:
             cp bundle/release/app-release.aab "$OUT-unsigned.aab"
           fi
           ls -l "$GITHUB_WORKSPACE/android-dist"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ghostforge-android
           path: android-dist/*
@@ -236,7 +236,7 @@ jobs:
           xcodebuild -exportArchive -archivePath build/ios/App.xcarchive -exportOptionsPlist build/ios/export.plist \
             -exportPath build/ios/export $AUTH
           cp build/ios/export/*.ipa "$GITHUB_WORKSPACE/electron-app/"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ghostforge-ios
           path: |
