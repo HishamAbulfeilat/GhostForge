@@ -142,7 +142,7 @@ function FilesBrowser() {
       <div className="flex shrink-0 items-center gap-3 border-b border-white/[0.06] bg-gray-950/95 px-4 py-2.5 backdrop-blur">
         <span className="text-lg">🗂️</span>
         <div className="flex flex-1 items-center gap-1 text-xs text-white/50 overflow-x-auto scrollbar-none min-w-0">
-          <button type="button" aria-label="Go back" onClick={goBack} disabled={history.length <= 1} className="shrink-0 rounded px-1.5 py-0.5 hover:bg-white/10 hover:text-white disabled:opacity-30 transition">←</button>
+          <button type="button" onClick={goBack} disabled={history.length <= 1} className="shrink-0 rounded px-1.5 py-0.5 hover:bg-white/10 hover:text-white disabled:opacity-30 transition"><span aria-hidden="true">←</span><span className="sr-only">Go back</span></button>
           <span className="shrink-0 text-white/20">/</span>
           {parts.map((part, i) => {
             const cumulativePath = '/' + parts.slice(0, i + 1).join('/')
