@@ -114,7 +114,8 @@ test('enroll stores a hashed identity, then the page contract verifies', async (
   assert.equal(enrolled._body.success, true)
 
   const stored = fs.readFileSync(path.join(fakeHome, '.ghostforge', 'biometrics', 'identity.json'), 'utf8')
-  assert.ok(!/ada|lovelace|1815|engine/i.test(stored), 'nothing stored in clear text')
+  // Whole words only: a random salt or hash in hex can contain short strings such as "ada".
+  assert.ok(!/lovelace|december|analytical|1815-12-10|ada lovelace/i.test(stored), 'nothing stored in clear text')
 
   const ok = await post({ action: 'identity-challenge', name: 'ada  lovelace', dob: '1815-12-10', keyword: 'analytical engine' })
   assert.equal(ok.status, 200)
