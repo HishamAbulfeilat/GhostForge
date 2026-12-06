@@ -2,7 +2,7 @@
 # Heavy engines (faster-whisper, kokoro, piper, openwakeword) are OPTIONAL and
 # listed below as comments — install them only if you want those engines.
 fastapi>=0.110
-uvicorn[standard]>=0.54.0
+uvicorn[standard]>=0.55.0
 python-multipart>=0.0.9
 pydantic>=2
 
