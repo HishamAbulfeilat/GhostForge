@@ -29,11 +29,11 @@
   "dependencies": {
     "electron-store": "^12.0.0",
     "mammoth": "^1.12.0",
-    "node-screenshots": "^0.0.12",
+    "node-screenshots": "^0.2.8",
     "pdf-parse": "^2.4.5",
-    "playwright": "^1.62.0",
-    "sharp": "^0.35.4",
-    "systeminformation": "^5.33.1",
+    "playwright": "^1.65.2",
+    "sharp": "^0.35.6",
+    "systeminformation": "^5.33.31",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
@@ -44,7 +44,7 @@
     "@electron/notarize": "^2.5.0",
     "@types/node": "^26.6.11",
     "electron": "^44.9.1",
-    "electron-builder": "^26.15.3",
+    "electron-builder": "^26.18.0",
     "typescript": "^7.0.2"
   },
   "overrides": {
