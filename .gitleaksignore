@@ -3,3 +3,21 @@
 # openjarvis-bridge folder has since been removed; only these exact findings are ignored.
 2fbce60d5ec2c47a379c4be953311d026c5ac7d6:openjarvis-bridge/src/openjarvis/evals/datasets/research_mining.py:generic-api-key:211
 2fbce60d5ec2c47a379c4be953311d026c5ac7d6:openjarvis-bridge/src/openjarvis/evals/datasets/security_scanner.py:generic-api-key:70
+
+# Weekly full-history scan false positives (reviewed 2026-11-30):
+# - web-ui/test/security-scan.test.js: made-up tokens the redaction test feeds in to prove they are masked.
+# - web-ui/vendor/agent-office/src/game/Game.ts: animation names such as a character's walk keys, matched only because they follow 'key:'.
+35e37267a40c4bf9d8e8f41bcfcb8539a9156045:web-ui/vendor/agent-office/src/game/Game.ts:generic-api-key:75
+35e37267a40c4bf9d8e8f41bcfcb8539a9156045:web-ui/vendor/agent-office/src/game/Game.ts:generic-api-key:76
+35e37267a40c4bf9d8e8f41bcfcb8539a9156045:web-ui/vendor/agent-office/src/game/Game.ts:generic-api-key:83
+35e37267a40c4bf9d8e8f41bcfcb8539a9156045:web-ui/vendor/agent-office/src/game/Game.ts:generic-api-key:84
+7936a6cd7691ef48d82eda900a9048815ea64c9c:web-ui/test/security-scan.test.js:aws-access-token:201
+7936a6cd7691ef48d82eda900a9048815ea64c9c:web-ui/test/security-scan.test.js:generic-api-key:220
+7936a6cd7691ef48d82eda900a9048815ea64c9c:web-ui/test/security-scan.test.js:jwt:207
+8d5c6ffc81ba9bad19d11b1a545ff6606871eb0d:web-ui/vendor/agent-office/src/game/Game.ts:generic-api-key:75
+8d5c6ffc81ba9bad19d11b1a545ff6606871eb0d:web-ui/vendor/agent-office/src/game/Game.ts:generic-api-key:76
+8d5c6ffc81ba9bad19d11b1a545ff6606871eb0d:web-ui/vendor/agent-office/src/game/Game.ts:generic-api-key:83
+8d5c6ffc81ba9bad19d11b1a545ff6606871eb0d:web-ui/vendor/agent-office/src/game/Game.ts:generic-api-key:84
+9dd6d48aa59876475ba899c0c2ad64978b99ce54:web-ui/test/security-scan.test.js:aws-access-token:201
+9dd6d48aa59876475ba899c0c2ad64978b99ce54:web-ui/test/security-scan.test.js:generic-api-key:220
+9dd6d48aa59876475ba899c0c2ad64978b99ce54:web-ui/test/security-scan.test.js:jwt:207
