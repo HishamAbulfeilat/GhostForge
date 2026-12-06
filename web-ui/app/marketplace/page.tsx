@@ -90,7 +90,7 @@ export default function MarketplacePage() {
       {/* ── Header ── */}
       <header className="sticky top-[var(--nav-h)] z-10 border-b border-white/[0.06] bg-[#030712]/90 backdrop-blur">
         <div className="flex items-center gap-2 px-4 py-2.5">
-          <Link href="/dashboard" aria-label="Back to dashboard" className="text-gray-500 hover:text-white transition text-lg leading-none">‹</Link>
+          <Link href="/dashboard" className="text-gray-500 hover:text-white transition text-lg leading-none"><span aria-hidden="true">‹</span><span className="sr-only">Back to dashboard</span></Link>
           <span className="text-sm font-bold text-white">👻 GhostForge</span>
           <h1 className="sr-only text-[10px] font-mono font-normal text-gray-600 sm:not-sr-only">MARKETPLACE</h1>
           <div className="ms-auto flex items-center gap-2">
