@@ -139,11 +139,11 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: electron-app/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           # The obsolete "tools" package was removed from Google's SDK repo and
           # now 404s ("Failed to find package 'tools'"). Install only platform-tools;
