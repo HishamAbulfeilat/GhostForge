@@ -3203,7 +3203,7 @@ Maximum-quality option: qwen3.5:27b (slower; leaves less memory for apps and com
       try {
         const states = await ha.listStates(cfg)
         const query = String(params.query || params.target || '').trim()
-        const picked = query ? ha.findEntities(states, query, ha.BOARD_DOMAINS) : states.filter(e => (ha.CONTROLLABLE_DOMAINS as readonly string[]).includes(ha.entityDomain(e.entity_id)))
+        const picked = query ? ha.findEntities(states, query, ha.BOARD_DOMAINS) : states.filter(e => ha.CONTROLLABLE_DOMAIN_SET.has(ha.entityDomain(e.entity_id)))
         return ha.describeEntities(picked)
       } catch (e) {
         return `Smart home unavailable: ${e instanceof Error ? e.message : 'unknown error'}`

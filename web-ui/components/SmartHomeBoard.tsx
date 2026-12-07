@@ -23,6 +23,21 @@ const GROUPS: Group[] = [
 ]
 
 /** Smart home board: Home Assistant devices with quick actions. Refreshes every 10 s while visible. */
+/** Ask the board API to change one device; resolves to what G.F.A.I says happened. */
+async function sendControl(entityId: string, action: string, value?: string): Promise<string> {
+  const res = await fetch('/api/jarvis/home', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ entityId, action, ...(value !== undefined ? { value } : {}) }),
+  })
+  if (!res.ok) {
+    const failed = await res.json().catch(() => ({})) as { error?: string }
+    return failed.error || 'That did not work.'
+  }
+  const data = await res.json().catch(() => ({})) as { message?: string }
+  return data.message || ''
+}
+
 export default function SmartHomeBoard({ ringColor, onAsk }: Props) {
   const [entities, setEntities] = useState<BoardEntity[]>([])
   const [configured, setConfigured] = useState<boolean | null>(null)
@@ -33,11 +48,17 @@ export default function SmartHomeBoard({ ringColor, onAsk }: Props) {
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/jarvis/home', { cache: 'no-store' })
-      const data = await res.json().catch(() => ({})) as { configured?: boolean; entities?: BoardEntity[]; message?: string; error?: string }
-      if (res.status === 403) { setConfigured(false); setMessage(data.error || 'Your account does not have the Smart home permission.'); return }
+      if (!res.ok) {
+        const failed = await res.json().catch(() => ({})) as { error?: string }
+        if (res.status === 403) { setConfigured(false); setMessage(failed.error || 'Your account does not have the Smart home permission.'); return }
+        setMessage(failed.error || 'Home Assistant did not answer.')
+        setConfigured(c => c ?? true)
+        return
+      }
+      const data = await res.json().catch(() => ({})) as { configured?: boolean; entities?: BoardEntity[]; message?: string }
       setConfigured(Boolean(data.configured))
       setEntities(Array.isArray(data.entities) ? data.entities : [])
-      setMessage(data.error || data.message || '')
+      setMessage(data.message || '')
     } catch {
       setMessage('Could not reach GhostForge.')
     }
@@ -50,13 +71,7 @@ export default function SmartHomeBoard({ ringColor, onAsk }: Props) {
     setBusy(entityId)
     setNote('')
     try {
-      const res = await fetch('/api/jarvis/home', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ entityId, action, ...(value !== undefined ? { value } : {}) }),
-      })
-      const data = await res.json().catch(() => ({})) as { message?: string; error?: string }
-      setNote(data.message || data.error || '')
+      setNote(await sendControl(entityId, action, value))
       await load()
     } finally {
       setBusy(null)
@@ -65,9 +80,17 @@ export default function SmartHomeBoard({ ringColor, onAsk }: Props) {
 
   const allLightsOff = useCallback(async () => {
     const on = entities.filter(e => e.domain === 'light' && e.state === 'on')
-    for (const light of on) await act(light.entityId, 'turn_off')
-    if (on.length === 0) setNote('All lights are already off.')
-  }, [entities, act])
+    if (on.length === 0) { setNote('All lights are already off.'); return }
+    setBusy('all-lights')
+    try {
+      const results = await Promise.allSettled(on.map(light => sendControl(light.entityId, 'turn_off')))
+      const failed = results.filter(r => r.status === 'rejected' || !/ off\.$/.test(r.value)).length
+      setNote(failed ? `${on.length - failed} of ${on.length} lights turned off.` : `All ${on.length} lights are off.`)
+      await load()
+    } finally {
+      setBusy(null)
+    }
+  }, [entities, load])
 
   if (configured === null) {
     return <p className="font-mono text-[10px] text-blue-300/60">Loading smart home…</p>

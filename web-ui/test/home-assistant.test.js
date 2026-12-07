@@ -28,7 +28,7 @@ const CFG = { url: 'http://ha.test:8123', token: 'tok' }
 
 /** A tiny fake Home Assistant: states plus the services that change them. */
 function fakeHass(initial, { stuck = false, status = 200 } = {}) {
-  const states = new Map(initial.map(e => [e.entity_id, JSON.parse(JSON.stringify(e))]))
+  const states = new Map(initial.map(e => [e.entity_id, structuredClone(e)]))
   const calls = []
   const json = (body, s = 200) => ({ ok: s >= 200 && s < 300, status: s, json: async () => body })
   const fetchImpl = async (url, init = {}) => {

@@ -44,6 +44,8 @@ export const CONTROLLABLE_DOMAINS = [
 
 /** Domains shown on the board (controllable ones plus useful read-only ones). */
 export const BOARD_DOMAINS = [...CONTROLLABLE_DOMAINS, 'sensor', 'binary_sensor'] as const
+const BOARD_DOMAIN_SET: ReadonlySet<string> = new Set(BOARD_DOMAINS)
+export const CONTROLLABLE_DOMAIN_SET: ReadonlySet<string> = new Set(CONTROLLABLE_DOMAINS)
 
 const ENTITY_ID = /^[a-z_]+\.[a-z0-9_]+$/
 
@@ -93,7 +95,7 @@ export interface ServiceCall {
 export function serviceFor(entityId: string, action: string, value?: string): ServiceCall | { error: string } {
   if (!isEntityId(entityId)) return { error: 'Unknown device.' }
   const domain = entityDomain(entityId)
-  if (!(CONTROLLABLE_DOMAINS as readonly string[]).includes(domain)) {
+  if (!CONTROLLABLE_DOMAIN_SET.has(domain)) {
     return { error: `${entityId} is read-only.` }
   }
   const base = { entity_id: entityId }
@@ -183,7 +185,8 @@ export function findEntities(entities: HassEntity[], query: string, domains?: re
 export function rankEntities(entities: HassEntity[], query: string, domains?: readonly string[]): Array<{ entity: HassEntity; score: number }> {
   const q = query.trim().toLowerCase()
   if (!q) return []
-  const pool = domains ? entities.filter(e => domains.includes(entityDomain(e.entity_id))) : entities
+  const allowed = domains ? new Set(domains) : null
+  const pool = allowed ? entities.filter(e => allowed.has(entityDomain(e.entity_id))) : entities
   const exact = pool.find(e => e.entity_id === q || friendlyName(e).toLowerCase() === q)
   if (exact) return [{ entity: exact, score: -100 }]
   const stop = new Set(['the', 'a', 'an', 'my', 'in', 'on', 'of', 'all', 'please', 'light', 'lights', 'lamp'])
@@ -271,6 +274,7 @@ export async function controlDevice(
 
   const name = friendlyName(top)
   const expected = expectedState(top.entity_id, call, top.state)
+  const expectedSet = expected ? new Set(expected) : null
   const wantTemp = call.service === 'set_temperature' ? Number(call.data.temperature) : null
   const wantBrightness = typeof call.data.brightness_pct === 'number' ? call.data.brightness_pct : null
   if (!expected && wantTemp === null) {
@@ -282,7 +286,7 @@ export async function controlDevice(
     try {
       last = await getState(cfg, top.entity_id, fetchImpl)
       const tempOk = wantTemp === null || Number(last.attributes?.temperature) === wantTemp
-      const stateOk = !expected || expected.includes(last.state)
+      const stateOk = !expectedSet || expectedSet.has(last.state)
       const brightOk = wantBrightness === null || last.state === 'on'
       if (tempOk && stateOk && brightOk) {
         const detail = wantTemp !== null ? `set to ${wantTemp}°` : wantBrightness !== null ? `at ${wantBrightness}%` : `now ${last.state}`
@@ -327,7 +331,7 @@ export interface BoardEntity {
 
 export function toBoardEntities(entities: HassEntity[]): BoardEntity[] {
   return entities
-    .filter(e => (BOARD_DOMAINS as readonly string[]).includes(entityDomain(e.entity_id)))
+    .filter(e => BOARD_DOMAIN_SET.has(entityDomain(e.entity_id)))
     .map(e => {
       const a = e.attributes || {}
       const out: BoardEntity = { entityId: e.entity_id, domain: entityDomain(e.entity_id), name: friendlyName(e), state: String(e.state) }
