@@ -2330,7 +2330,8 @@ export default function JarvisPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: 'cancel', denyRisk: true, denyReason: reason, confirmationId: pendingApproval.confirmationId }),
       })
-      const data = await res.json().catch(() => ({})) as { speech?: string }
+      // On an error status the action is still dropped here; the server lets it expire.
+      const data = res.ok ? await res.json().catch(() => ({})) as { speech?: string } : {}
       const speech = data.speech || (reason === 'timeout' ? "No answer in time, so I didn't run it." : "Cancelled. I won't run that.")
       addAIMessage(speech, 'neutral', null, null)
       void speak(speech)
