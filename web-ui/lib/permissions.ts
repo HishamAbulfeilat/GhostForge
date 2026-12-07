@@ -44,6 +44,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'mac_control', label: 'Mac control', description: 'Control the Mac: apps, windows, keyboard, clicks.', group: 'system' },
   { key: 'terminal', label: 'Terminal', description: 'Run terminal commands.', group: 'system' },
   { key: 'screenshots', label: 'Screenshots', description: 'Capture and describe the screen.', group: 'system' },
+  { key: 'smart_home', label: 'Smart home', description: 'See and control Home Assistant lights, switches, locks and thermostats.', group: 'system' },
   { key: 'admin_tools', label: 'Admin tools', description: 'Lock screen, volume, system control, user management.', group: 'system' },
 
   // ── productivity ────────────────────────────────────────────────────────

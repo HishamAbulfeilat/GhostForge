@@ -97,7 +97,7 @@ const TOOLS_BY_DOMAIN: Record<string, string> = {
   models:      '- llmfit_recommend { task? } | - list_local_models | - install_model { model, runner? } | - open_url { url }',
   remote:      '- take_screenshot { filename? } | - describe_screen | - terminal_command { command } | - open_url { url } | - browser_control { action, url?, text? }',
   travel:      '- flight_finder { from, to, date? } | - web_search { query, mode? } | - open_url { url } | - get_weather { city }',
-  general:     '- get_time | - get_weather { city } | - web_search { query, mode? } | - open_app { app } | - open_url { url } | - browser_control { action, url?, text? } | - get_system_info | - mac_control { script } | - terminal_command { command } | - lock_screen | - take_screenshot | - set_volume { level } | - play_music { action } | - set_reminder { title } | - get_files | - read_file { path } | - github_repos | - copilot_ask { question } | - llmfit_recommend | - list_local_models | - list_design_md | - design_resources { category? } | - vigolium_scan { target } | - apply_design_md { site } | - flight_finder { from, to, date? } | - vault_save { category, key, value } | - youtube_control { action, query?, url?, region? } | - game_manager { action, game_name? } | - clipboard_analyze { action, text? } | - browser_automate { action, url?, selector?, text? } | - file_processor { action, file_path?, question?, output_format? } | - hardware_monitor { report_type? } | - system_control { action, value? } | - setup_wizard { action, step_id?, config? } | - n8n_workflow { action, workflowId?, data?, channel?, message?, priority?, prNumber?, repo? } | - agent_team { action: "start"|"stop"|"status"|"say"|"add_task", from?, to?, message?, title?, kind?, area? } | - mark_liv { action: "status"|"run", id? } (Mark-LIV engine registry — status lists all 20 actions, run executes one by id)',
+  general:     '- get_time | - get_weather { city } | - web_search { query, mode? } | - open_app { app } | - open_url { url } | - browser_control { action, url?, text? } | - get_system_info | - mac_control { script } | - terminal_command { command } | - lock_screen | - take_screenshot | - set_volume { level } | - play_music { action } | - set_reminder { title } | - get_files | - read_file { path } | - github_repos | - copilot_ask { question } | - llmfit_recommend | - list_local_models | - list_design_md | - design_resources { category? } | - vigolium_scan { target } | - apply_design_md { site } | - flight_finder { from, to, date? } | - vault_save { category, key, value } | - youtube_control { action, query?, url?, region? } | - game_manager { action, game_name? } | - clipboard_analyze { action, text? } | - browser_automate { action, url?, selector?, text? } | - file_processor { action, file_path?, question?, output_format? } | - hardware_monitor { report_type? } | - system_control { action, value? } | - setup_wizard { action, step_id?, config? } | - n8n_workflow { action, workflowId?, data?, channel?, message?, priority?, prNumber?, repo? } | - agent_team { action: "start"|"stop"|"status"|"say"|"add_task", from?, to?, message?, title?, kind?, area? } | - mark_liv { action: "status"|"run", id? } (Mark-LIV engine registry — status lists all 20 actions, run executes one by id) | - home_status { query? } | - home_control { target, action, value? } (smart home lights, switches, locks, covers, thermostat, scenes)',
   youtube:     '- youtube_control { action, query?, url?, region? }',
   games:       '- game_manager { action, game_name? }',
   clipboard:   '- clipboard_analyze { action, text? } | - get_clipboard | - copy_to_clipboard { text }',
@@ -117,6 +117,7 @@ const TOOLS_BY_DOMAIN: Record<string, string> = {
   memory:      '- memory_remember { text, category? } | - memory_recall { query, topK? } | - memory_stats',
   mcp:         '- mcp_call { tool, ...params } | - mcp_status',
   native:      '- native_desktop { action: "status"|"move"|"click"|"type"|"key"|"scroll", ... }',
+  home:        '- home_status { query? } (Home Assistant devices and sensors) | - home_control { target, action: "turn_on"|"turn_off"|"toggle"|"lock"|"unlock"|"open"|"close"|"activate"|"set_brightness"|"set_temperature", value? } (target = device name or entity id; value = brightness % or °C)',
 }
 
 // System prompt cache — keyed by domain+lang+device to avoid rebuild on every request
@@ -133,7 +134,7 @@ type Domain =
   | 'github' | 'copilot' | 'lock' | 'screenshot' | 'models' | 'remote' | 'travel' | 'general'
   | 'youtube' | 'games' | 'clipboard' | 'browser_ext' | 'files_ext' | 'hardware'
   | 'n8n' | 'email' | 'calendar' | 'contacts' | 'ai_studio' | 'office' | 'career'
-  | 'voice' | 'memory' | 'mcp' | 'native'
+  | 'voice' | 'memory' | 'mcp' | 'native' | 'home'
 
 const DOMAIN_KEYWORDS: Record<Domain, string[]> = {
   weather:     ['weather','temperature','forecast','rain','sunny','cold','hot','humidity','wind','storm','degrees'],
@@ -172,6 +173,7 @@ const DOMAIN_KEYWORDS: Record<Domain, string[]> = {
   memory:      ['remember that','remember','recall','semantic memory','long term memory','what do you remember','memory recall','remember i told you','store that','memory'],
   mcp:         ['mcp','model context protocol','tool server','community tools','expose tools','connect tools','mcp tool','mcp_call'],
   native:      ['native desktop','nut.js','translator','native click','native move','native type','desktop automation'],
+  home:        ['smart home','home assistant','lights','light','lamp','thermostat','front door','back door','door','garage','unlock','dim the','brightness','heating','air conditioning','scene','turn on the','turn off the','switch on','switch off','ceiling fan','plug'],
   general:     [],
 }
 
@@ -209,6 +211,7 @@ const DOMAIN_EXTRA_GUIDANCE: Partial<Record<Domain, string>> = {
   memory:      'Semantic memory: memory_remember stores facts silently, memory_recall retrieves them by meaning (vector search, keyword fallback). Use these instead of flat facts.',
   mcp:         'Model Context Protocol interop: mcp_status lists exposed tools, mcp_call invokes a tool by name with params. Use for tools not natively wired.',
   native:      'Native desktop automation via nut.js (or AppleScript/cliclick fallback): move, click, type, key, scroll.',
+  home:        'Smart home via Home Assistant. For "turn off the kitchen light" call home_control with target "kitchen light". Use home_status to check a state before answering. Only say it worked if the result says so.',
 }
 
 function classifyDomain(text: string): Domain {
@@ -3192,6 +3195,36 @@ Maximum-quality option: qwen3.5:27b (slower; leaves less memory for apps and com
     }
 
     // ── Semantic memory (vector recall per user) ─────────────────────────────
+    // ── Smart home (Home Assistant) ──────────────────────────────────────────
+    case 'home_status': {
+      const ha = await import('@/lib/home-assistant')
+      const cfg = ha.hassConfig()
+      if (!cfg) return ha.NOT_CONFIGURED
+      try {
+        const states = await ha.listStates(cfg)
+        const query = String(params.query || params.target || '').trim()
+        const picked = query ? ha.findEntities(states, query, ha.BOARD_DOMAINS) : states.filter(e => (ha.CONTROLLABLE_DOMAINS as readonly string[]).includes(ha.entityDomain(e.entity_id)))
+        return ha.describeEntities(picked)
+      } catch (e) {
+        return `Smart home unavailable: ${e instanceof Error ? e.message : 'unknown error'}`
+      }
+    }
+
+    case 'home_control': {
+      const ha = await import('@/lib/home-assistant')
+      const cfg = ha.hassConfig()
+      if (!cfg) return ha.NOT_CONFIGURED
+      const target = String(params.target || params.entity || params.device || '').trim()
+      const action = String(params.action || '').trim().toLowerCase()
+      if (!target) return 'Which device? Pass a target name or entity id.'
+      try {
+        const result = await ha.controlDevice(cfg, target, action, params.value)
+        return result.message
+      } catch (e) {
+        return `Smart home error: ${e instanceof Error ? e.message : 'unknown error'}`
+      }
+    }
+
     case 'memory_remember': {
       const { rememberMemory } = await import('@/lib/semantic-memory')
       const username = currentUser?.username || 'admin'
