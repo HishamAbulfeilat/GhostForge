@@ -7,7 +7,7 @@ import { isOwner, type GhostUser } from '@/lib/users'
 import { speakerContext, toSpeaker, type Speaker } from '@/lib/speaker'
 import { PRIVILEGED_PERMISSIONS, hasStableAuthSecret, reportUnauthorizedAccess } from '@/lib/intrusion'
 import { permissionForMcpTool, permissionForTool } from '@/lib/tool-permissions'
-import { createPendingConfirmation, takePendingConfirmation } from '@/lib/jarvis-confirmations'
+import { createPendingConfirmation, pendingExpiresAt, takePendingConfirmation } from '@/lib/jarvis-confirmations'
 import { internalServiceIdentity } from '@/lib/internal-request'
 import { updateVault, upsertEntry } from '@/lib/jarvis-store'
 import { AGENT_TEAM_ACTIONS, validateAgentTeamAction, runAgentTeamCommand } from '@/lib/agent-team'
@@ -3528,6 +3528,10 @@ interface JarvisRequest {
   confirmRisk?: boolean
   /** Sent back with confirmRisk: the id the server returned with requiresConfirmation. */
   confirmationId?: string
+  /** Deny the pending action named by confirmationId (Deny button, "cancel", or the window ran out). */
+  denyRisk?: boolean
+  /** Why it was denied: the user said no, or nobody answered in time. */
+  denyReason?: 'user' | 'timeout'
   lang?: string        // optional client-detected language override
   platform?: string    // 'ios' | 'android' | 'mac' | 'windows' | 'linux'
 }
@@ -3560,6 +3564,8 @@ interface JarvisResponsePayload {
   offline: boolean
   requiresConfirmation?: boolean
   confirmationId?: string
+  /** Epoch ms when the approval window closes; no answer by then counts as deny. */
+  confirmationExpiresAt?: number
 }
 
 function acceptsEventStream(req: NextRequest) {
@@ -3611,10 +3617,11 @@ export async function POST(req: NextRequest) {
 
   let body: JarvisRequest
   try { body = await req.json() } catch { body = { message: '' } }
-  const { message: rawMessage, history = [], memory = {}, selectedProvider, selectedModel, persona, offlineMode = false, quickAction: rawQuickAction, confirmRisk: rawConfirmRisk = false, confirmationId, lang: clientLang, platform: clientPlatform } = body
+  const { message: rawMessage, history = [], memory = {}, selectedProvider, selectedModel, persona, offlineMode = false, quickAction: rawQuickAction, confirmRisk: rawConfirmRisk = false, confirmationId, denyRisk: rawDenyRisk = false, denyReason, lang: clientLang, platform: clientPlatform } = body
   // A service call is chat only: no quick actions, nothing to confirm.
   const quickAction = service ? undefined : rawQuickAction
   const confirmRisk = !service && rawConfirmRisk === true
+  const denyRisk = !service && !confirmRisk && rawDenyRisk === true
 
   if (!rawMessage?.trim()) {
     return NextResponse.json({ error: 'No message' }, { status: 400 })
@@ -3694,6 +3701,56 @@ export async function POST(req: NextRequest) {
     emit?: (payload: Record<string, unknown>) => void,
   ): Promise<JarvisResponsePayload> => {
     let aiResp: AIResponse = { speech: pickPersona('processing'), tool: null, toolParams: {}, emotion: 'thinking', confidence: 80 }
+
+    // ── Deny short-circuit ──────────────────────────────────────────────────
+    // Deny button, "cancel", or the approval window ran out: drop the stored
+    // action for this user and answer without the model. Nothing runs.
+    if (denyRisk) {
+      const denied = takePendingConfirmation(confirmationId, currentUser.id)
+      const timedOut = denyReason === 'timeout'
+      if (denied) {
+        void auditLog({
+          level: 'info',
+          event: timedOut ? 'tool_approval_timed_out' : 'tool_denied_by_user',
+          tool: denied.tool,
+          params: denied.toolParams,
+          risk: 0,
+          blocked: true,
+        })
+      }
+      const speech = !denied
+        ? 'There was nothing waiting for approval.'
+        : timedOut
+          ? "No answer in time, so I didn't run it."
+          : "Cancelled. I won't run that."
+      const deniedPayload: JarvisResponsePayload = {
+        speech,
+        tool: null,
+        toolParams: {},
+        toolResult: null,
+        emotion: 'neutral',
+        confidence: 100,
+        domain,
+        usedModel,
+        usedProvider,
+        risk: null,
+        detectedLang,
+        device: { isMobile, isMac },
+        offline: offlineMode,
+      }
+      emit?.({
+        type: 'response',
+        speech,
+        tool: null,
+        toolParams: {},
+        emotion: 'neutral',
+        confidence: 100,
+        domain,
+        risk: null,
+        requiresConfirmation: false,
+      })
+      return deniedPayload
+    }
 
     // ── Confirm-risk short-circuit ──────────────────────────────────────────
     // If the client confirms a previously-blocked danger tool, execute the
@@ -3922,10 +3979,11 @@ export async function POST(req: NextRequest) {
       // A fresh model pick is always gated; confirming runs the stored action above.
       if (risk.level === 'danger' || risk.requires_confirmation) {
         const confirmationId = createPendingConfirmation(currentUser.id, aiResp.tool, aiResp.toolParams || {})
+        const confirmationExpiresAt = pendingExpiresAt(confirmationId) ?? undefined
         const blockedPayload: JarvisResponsePayload = {
           speech: risk.level === 'danger'
             ? `I've detected a high-risk operation: ${risk.reason} Please confirm if you want me to proceed.`
-            : `${risk.reason.replace(/\.$/, '')}. Say "confirm" and I'll go ahead.`,
+            : `${risk.reason.replace(/\.$/, '')}. Approve it or say "confirm" and I'll go ahead.`,
           tool: aiResp.tool,
           toolParams: aiResp.toolParams || {},
           toolResult: null,
@@ -3940,6 +3998,7 @@ export async function POST(req: NextRequest) {
           device: { isMobile, isMac },
           offline: offlineMode,
           confirmationId,
+          confirmationExpiresAt,
         }
         emit?.({
           type: 'response',
@@ -3952,6 +4011,7 @@ export async function POST(req: NextRequest) {
           risk: blockedPayload.risk,
           requiresConfirmation: true,
           confirmationId,
+          confirmationExpiresAt,
         })
         return blockedPayload
       }
