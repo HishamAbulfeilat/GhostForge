@@ -17,6 +17,7 @@ import { collectRecognitionTranscript, findWakePhrase } from '@/lib/voice-runtim
 import { JARVIS_QUICK_ACTIONS } from '@/lib/quick-actions'
 import { MARK_LIV_ACTIONS } from '@/lib/mark-liv-actions'
 import { startVisibleInterval } from '@/lib/use-visible-interval'
+import SmartHomeBoard from '@/components/SmartHomeBoard'
 import ApprovalCard from '@/components/ApprovalCard'
 import { approvalExpiry, isApproveWord, isDenyWord, type PendingApproval } from '@/lib/approval'
 
@@ -915,6 +916,7 @@ export default function JarvisPage() {
   const [liveTranscript, setLiveTranscript] = useState('')
   const [audioLevel, setAudioLevel] = useState(0)
   const [showMarkL, setShowMarkL] = useState(false)
+  const [showHome, setShowHome] = useState(false)
   const [bridgeStatus, setBridgeStatus] = useState<string>('stopped')
   // ── n8n workflow state ───────────────────────────────────────────────────────
   const [n8nConnected, setN8nConnected] = useState(false)
@@ -2815,11 +2817,17 @@ export default function JarvisPage() {
               title="View audit log of all tool actions">
               📋 AUDIT
             </button>
-            <button type="button" onClick={() => { setShowMarkL(s => !s); if (!showMarkL) setShowSettings(false) }}
+            <button type="button" onClick={() => { setShowMarkL(s => !s); setShowHome(false); if (!showMarkL) setShowSettings(false) }}
               className="font-mono text-[10px] rounded px-2 py-1 border transition"
               style={{ borderColor: showMarkL ? '#00ff88' : `${mc.ring}44`, color: showMarkL ? '#00ff88' : `${mc.ring}88`, background: showMarkL ? 'rgba(0,255,136,0.08)' : 'transparent' }}
               title="Mark-L features panel — 29 capabilities">
               ⚡ MARK-L
+            </button>
+            <button type="button" onClick={() => { setShowHome(s => !s); setShowMarkL(false) }}
+              className="font-mono text-[10px] rounded px-2 py-1 border transition"
+              style={{ borderColor: showHome ? '#fbbf24' : `${mc.ring}44`, color: showHome ? '#fbbf24' : `${mc.ring}88`, background: showHome ? 'rgba(251,191,36,0.08)' : 'transparent' }}
+              title="Smart home board (Home Assistant)">
+              🏠 HOME
             </button>
             {/* ── Copilot CLI Mode Toggle ── */}
             <button type="button"
@@ -3421,6 +3429,19 @@ export default function JarvisPage() {
               <div className="mt-4 border-t pt-3" style={{ borderColor: `${mc.ring}22` }}>
                 <MarkLivToolsPanel ringColor={mc.ring} />
               </div>
+            </div>
+          )}
+
+          {/* ── Smart home board (overlay) ── */}
+          {showHome && (
+            <div className="absolute inset-y-0 start-0 z-30 w-80 overflow-y-auto border-e p-3 gfai-fade gfai-scroll"
+              style={{ borderColor: `${mc.ring}22`, background: 'rgba(0,5,20,0.96)' }}>
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-mono text-[10px] tracking-widest" style={{ color: mc.ring }}>🏠 SMART HOME</span>
+                <button type="button" aria-label="Close smart home board" onClick={() => setShowHome(false)}
+                  className="text-blue-400/50 hover:text-blue-300 transition text-[10px]">✕</button>
+              </div>
+              <SmartHomeBoard ringColor={mc.ring} onAsk={prompt => void sendToJarvis(prompt)} />
             </div>
           )}
 

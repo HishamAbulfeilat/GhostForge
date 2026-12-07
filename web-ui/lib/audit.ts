@@ -9,6 +9,7 @@ import { existsSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
 import { macToolToMarkLiv, markLivRisk, parseMarkLivCall } from './mark-liv-risk'
+import { isSensitiveHomeAction } from './home-assistant'
 
 const AUDIT_DIR  = join(homedir(), '.ghostforge')
 const AUDIT_FILE = join(AUDIT_DIR, 'audit.log')
@@ -156,6 +157,15 @@ export function assessRisk(tool: string, params: Record<string, unknown>): RiskA
 
   if (tool === 'send_imessage' || tool === 'send_teams_message' || tool === 'send_slack_message' || tool === 'send_whatsapp_message') {
     return { risk: 25, level: 'warn', reason: 'Message will be sent to real contact', requires_confirmation: false }
+  }
+
+  if (tool === 'home_control') {
+    const action = String(params.action || '').toLowerCase()
+    const target = String(params.target || params.entity || params.device || '').toLowerCase()
+    if (isSensitiveHomeAction(action, target)) {
+      return { risk: 50, level: 'warn', reason: 'Unlocking or opening a door, gate or garage', requires_confirmation: true }
+    }
+    return { risk: 10, level: 'safe', reason: 'Smart home control', requires_confirmation: false }
   }
 
   if (tool === 'flight_finder') {
