@@ -17,6 +17,8 @@ import { collectRecognitionTranscript, findWakePhrase } from '@/lib/voice-runtim
 import { JARVIS_QUICK_ACTIONS } from '@/lib/quick-actions'
 import { MARK_LIV_ACTIONS } from '@/lib/mark-liv-actions'
 import { startVisibleInterval } from '@/lib/use-visible-interval'
+import ApprovalCard from '@/components/ApprovalCard'
+import { approvalExpiry, isApproveWord, isDenyWord, type PendingApproval } from '@/lib/approval'
 
 // Web Speech API type shims
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -894,7 +896,8 @@ export default function JarvisPage() {
   const [toasts, setToasts]                 = useState<Toast[]>([])
   const [copilotMode, setCopilotMode]       = useState(false)
   const [copilotThinking, setCopilotThinking] = useState(false)
-  const [pendingRiskMsg, setPendingRiskMsg] = useState<{ message: string; tool: string; confirmationId?: string } | null>(null)
+  const [pendingRiskMsg, setPendingRiskMsg] = useState<PendingApproval | null>(null)
+  const [approvalBusy, setApprovalBusy] = useState(false)
   const [speechLang, setSpeechLang]         = useState('en-US')
   const [detectedLang, setDetectedLang]     = useState('en')
   const [clipboardPanel, setClipboardPanel] = useState<ClipboardPanelState>({ text: '', visible: false })
@@ -2092,10 +2095,13 @@ export default function JarvisPage() {
           selectedModel: selectedModel || undefined,
           persona,
           offlineMode,
-          // "yes" confirms exactly the action the server showed, by its id.
-          ...(/^(confirm|yes|proceed|do it|تأكيد|نعم)$/i.test(text.trim()) && pendingRiskMsg?.confirmationId
+          // "yes" confirms exactly the action the server showed, by its id;
+          // "cancel"/"no" denies it without asking the model.
+          ...(isApproveWord(text) && pendingRiskMsg?.confirmationId
             ? { confirmRisk: true, confirmationId: pendingRiskMsg.confirmationId }
-            : {}),
+            : isDenyWord(text) && pendingRiskMsg?.confirmationId
+              ? { denyRisk: true, denyReason: 'user', confirmationId: pendingRiskMsg.confirmationId }
+              : {}),
           lang: msgLang,
           platform: platform.type,
         }),
@@ -2115,8 +2121,10 @@ export default function JarvisPage() {
           risk?: { risk: number; level: string; reason: string; requires_confirmation: boolean }
           requiresConfirmation?: boolean
           confirmationId?: string
+          confirmationExpiresAt?: number
+          toolParams?: Record<string, unknown>
         }
-        const { speech, tool, toolResult, emotion, usedModel, usedProvider, domain, confidence, risk, requiresConfirmation, confirmationId, detectedLang: serverLang } = data
+        const { speech, tool, toolResult, emotion, usedModel, usedProvider, domain, confidence, risk, requiresConfirmation, confirmationId, confirmationExpiresAt, toolParams, detectedLang: serverLang } = data
 
         if (tool) setLastToolUsed(tool)
         if (tool && toolResult) handleClickyToolResult(tool, toolResult)
@@ -2139,8 +2147,14 @@ export default function JarvisPage() {
         void speak(speech)
 
         if (requiresConfirmation) {
-          toast('warn', `⚠️ High-risk action detected. Reply "confirm" to proceed or "cancel" to abort.`, 10000)
-          setPendingRiskMsg({ message: text, tool: tool || '', confirmationId })
+          setPendingRiskMsg({
+            message: text,
+            tool: tool || '',
+            confirmationId,
+            toolParams: toolParams || {},
+            reason: risk?.reason || 'This action needs your approval.',
+            expiresAt: approvalExpiry(confirmationExpiresAt),
+          })
         } else {
           setPendingRiskMsg(null)
         }
@@ -2170,6 +2184,7 @@ export default function JarvisPage() {
         risk?: Message['risk']
         requiresConfirmation?: boolean
         confirmationId?: string
+        confirmationExpiresAt?: number
         usedModel?: string
         usedProvider?: string
         domain?: string
@@ -2199,8 +2214,14 @@ export default function JarvisPage() {
               requiresConfirmation,
             })
             if (requiresConfirmation) {
-              toast('warn', `⚠️ High-risk action detected. Reply "confirm" to proceed or "cancel" to abort.`, 10000)
-              setPendingRiskMsg({ message: text, tool: currentTool || '', confirmationId: payload.confirmationId })
+              setPendingRiskMsg({
+                message: text,
+                tool: currentTool || '',
+                confirmationId: payload.confirmationId,
+                toolParams: payload.toolParams || {},
+                reason: currentRisk?.reason || 'This action needs your approval.',
+                expiresAt: approvalExpiry(payload.confirmationExpiresAt),
+              })
               // Still speak the warning so user hears it, then return to idle so they can type
               if (payload.speech) void speak(payload.speech)
               setMode('idle')
@@ -2275,6 +2296,7 @@ export default function JarvisPage() {
                 risk?: Message['risk']
                 requiresConfirmation?: boolean
                 confirmationId?: string
+                confirmationExpiresAt?: number
                 usedModel?: string
                 usedProvider?: string
                 domain?: string
@@ -2295,6 +2317,35 @@ export default function JarvisPage() {
       console.error(e)
     }
   }, [messages, memory, selectedProvider, selectedModel, persona, copilotMode, detectedLang, platform.type, pendingRiskMsg, sendToCopilot, addUserMessage, addAIMessage, speak, toast, pauseMic, resumeMic, markActivity, recordModelResponse, postToCollab])
+
+  // ── Approval card: deny (button or timeout) without asking the model ───────
+  const denyPendingApproval = useCallback(async (reason: 'user' | 'timeout') => {
+    const pendingApproval = pendingRiskMsg
+    setPendingRiskMsg(null)
+    if (!pendingApproval?.confirmationId) return
+    setApprovalBusy(true)
+    try {
+      const res = await fetch('/api/jarvis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'cancel', denyRisk: true, denyReason: reason, confirmationId: pendingApproval.confirmationId }),
+      })
+      // On an error status the action is still dropped here; the server lets it expire.
+      const data = res.ok ? await res.json().catch(() => ({})) as { speech?: string } : {}
+      const speech = data.speech || (reason === 'timeout' ? "No answer in time, so I didn't run it." : "Cancelled. I won't run that.")
+      addAIMessage(speech, 'neutral', null, null)
+      void speak(speech)
+    } catch {
+      addAIMessage("Cancelled. I won't run that.", 'neutral', null, null)
+    } finally {
+      setApprovalBusy(false)
+    }
+  }, [pendingRiskMsg, addAIMessage, speak])
+
+  const approvePendingApproval = useCallback(() => {
+    if (!pendingRiskMsg?.confirmationId) return
+    void sendToJarvis('confirm')
+  }, [pendingRiskMsg, sendToJarvis])
 
   // ── Gemini Live event listeners (Electron only) ────────────────────────────
   useEffect(() => {
@@ -3676,6 +3727,19 @@ export default function JarvisPage() {
                 </div>
               )}
             </div>
+
+            {/* Approval card for a risky action (countdown; no answer = deny) */}
+            {pendingRiskMsg?.confirmationId && (
+              <div className="shrink-0 w-full max-w-2xl px-4 pb-2">
+                <ApprovalCard
+                  approval={pendingRiskMsg}
+                  ringColor={mc.ring}
+                  busy={approvalBusy || mode === 'thinking'}
+                  onApprove={approvePendingApproval}
+                  onDeny={reason => void denyPendingApproval(reason)}
+                />
+              </div>
+            )}
 
             {/* Input */}
             <form onSubmit={handleSubmit} className="shrink-0 w-full max-w-2xl px-4 pb-4 flex gap-2">
