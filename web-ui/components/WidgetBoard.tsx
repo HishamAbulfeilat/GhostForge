@@ -4,7 +4,7 @@
  * media). Add one by describing it ("a clock for Tokyo", "weather in Amman",
  * "countdown to New Year") or by picking a source in the form.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useVisibleInterval } from '@/lib/use-visible-interval'
 import { countdownParts, SERVER_SOURCES, WIDGET_SOURCES, type Widget, type WidgetSource } from '@/lib/jarvis-widgets'
 
@@ -29,8 +29,11 @@ function useNow(ms = 1000) {
 
 function ClockBody({ widget }: { widget: Widget }) {
   const now = useNow()
-  const fmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: widget.timeZone })
-  const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'short', timeZone: widget.timeZone })
+  // Built once per time zone, not on every tick.
+  const { fmt, day } = useMemo(() => ({
+    fmt: new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: widget.timeZone }),
+    day: new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'short', timeZone: widget.timeZone }),
+  }), [widget.timeZone])
   return (
     <div className="text-center">
       <div className="font-mono text-3xl tabular-nums text-blue-100">{fmt.format(now)}</div>
@@ -73,8 +76,12 @@ function ServerBody({ widget, ring }: { widget: Widget; ring: string }) {
   const load = useCallback(async () => {
     try {
       const res = await fetch(`/api/jarvis/widgets/data?id=${encodeURIComponent(widget.id)}`, { cache: 'no-store' })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) { setError(body.error || 'Unavailable'); return }
+      if (!res.ok) {
+        const failed = await res.json().catch(() => ({})) as { error?: string }
+        setError(failed.error || 'Unavailable')
+        return
+      }
+      const body = await res.json() as { data: SystemData | WeatherData | null }
       setError('')
       setData(body.data)
     } catch {
@@ -136,9 +143,13 @@ export default function WidgetBoard({ ringColor }: Props) {
 
   const load = useCallback(async () => {
     const res = await fetch('/api/jarvis/widgets', { cache: 'no-store' }).catch(() => null)
-    const body = res ? await res.json().catch(() => ({})) : {}
-    if (res?.ok) setWidgets(body.widgets || [])
-    else setMessage(body.error || 'Could not load your widgets')
+    if (res?.ok) {
+      const body = await res.json().catch(() => ({})) as { widgets?: Widget[] }
+      setWidgets(body.widgets || [])
+      return
+    }
+    const failed = res ? await res.json().catch(() => ({})) as { error?: string } : {}
+    setMessage(failed.error || 'Could not load your widgets')
   }, [])
   useEffect(() => { void load() }, [load])
 
@@ -147,8 +158,12 @@ export default function WidgetBoard({ ringColor }: Props) {
     setMessage('')
     try {
       const res = await fetch('/api/jarvis/widgets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) { setMessage(body.error || 'Could not add that widget'); return false }
+      if (!res.ok) {
+        const failed = await res.json().catch(() => ({})) as { error?: string }
+        setMessage(failed.error || 'Could not add that widget')
+        return false
+      }
+      const body = await res.json() as { widget: Widget }
       setWidgets(list => [...list, body.widget])
       setMessage(`Added ${body.widget.title}.`)
       return true
@@ -165,9 +180,22 @@ export default function WidgetBoard({ ringColor }: Props) {
 
   const fieldSpec = SOURCE_FIELD[source]
 
+  const buildFromDescription = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!describe.trim()) return
+    if (await create({ describe })) setDescribe('')
+  }
+
+  const addFromForm = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const spec: Record<string, unknown> = { source }
+    if (fieldSpec) spec[fieldSpec.key] = field
+    if (await create({ spec })) setField('')
+  }
+
   return (
     <div className="space-y-3">
-      <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (describe.trim()) void create({ describe }).then(ok => { if (ok) setDescribe('') }) }}>
+      <form className="flex gap-2" onSubmit={e => { void buildFromDescription(e) }}>
         <input value={describe} onChange={e => setDescribe(e.target.value)} disabled={busy}
           aria-label="Describe a widget" placeholder="Describe a widget: weather in Amman, a Tokyo clock…"
           className="min-w-0 flex-1 rounded border bg-transparent px-2 py-1.5 text-[12px] text-blue-100 outline-none"
@@ -177,12 +205,7 @@ export default function WidgetBoard({ ringColor }: Props) {
           style={{ borderColor: ringColor, color: ringColor }}>{busy ? 'BUILDING…' : 'BUILD'}</button>
       </form>
 
-      <form className="flex flex-wrap gap-2" onSubmit={e => {
-        e.preventDefault()
-        const spec: Record<string, unknown> = { source }
-        if (fieldSpec) spec[fieldSpec.key] = field
-        void create({ spec }).then(ok => { if (ok) setField('') })
-      }}>
+      <form className="flex flex-wrap gap-2" onSubmit={e => { void addFromForm(e) }}>
         <select value={source} onChange={e => { setSource(e.target.value as WidgetSource); setField('') }} aria-label="Widget source"
           className="rounded border bg-black/60 px-2 py-1 text-[11px] text-blue-100" style={{ borderColor: `${ringColor}33` }}>
           {WIDGET_SOURCES.map(s => <option key={s} value={s}>{s}</option>)}

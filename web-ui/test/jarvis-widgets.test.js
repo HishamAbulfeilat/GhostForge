@@ -128,10 +128,10 @@ test('the store adds, lists and removes widgets, and drops bad saved entries', a
     assert.deepEqual((await store.listWidgets('alice', file)).map(x => x.id), [b.id])
 
     // A hand-edited file can't put an unchecked spec on the board.
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
-    saved.widgets.push({ id: 'evil', source: 'media', url: 'javascript:alert(1)' }, { source: 'clock' })
-    fs.writeFileSync(file, JSON.stringify(saved))
-    assert.deepEqual((await store.listWidgets('alice', file)).map(x => x.id), [b.id])
+    const edited = path.join(dir, 'edited.json')
+    const kept = await store.listWidgets('alice', file)
+    fs.writeFileSync(edited, JSON.stringify({ version: 1, widgets: [...kept, { id: 'evil', source: 'media', url: 'javascript:alert(1)' }, { source: 'clock' }] }))
+    assert.deepEqual((await store.listWidgets('alice', edited)).map(x => x.id), [b.id])
 
     // Concurrent adds are all kept, and the cap holds.
     const spec = w.validateWidgetSpec({ source: 'system' }).spec
