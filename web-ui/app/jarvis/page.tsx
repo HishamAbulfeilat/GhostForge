@@ -19,6 +19,9 @@ import { collectRecognitionTranscript, findWakePhrase } from '@/lib/voice-runtim
 import { JARVIS_QUICK_ACTIONS } from '@/lib/quick-actions'
 import { MARK_LIV_ACTIONS } from '@/lib/mark-liv-actions'
 import { startVisibleInterval } from '@/lib/use-visible-interval'
+import SmartHomeBoard from '@/components/SmartHomeBoard'
+import ApprovalCard from '@/components/ApprovalCard'
+import { approvalExpiry, isApproveWord, isDenyWord, type PendingApproval } from '@/lib/approval'
 
 // Web Speech API type shims
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -897,7 +900,8 @@ export default function JarvisPage() {
   const [toasts, setToasts]                 = useState<Toast[]>([])
   const [copilotMode, setCopilotMode]       = useState(false)
   const [copilotThinking, setCopilotThinking] = useState(false)
-  const [pendingRiskMsg, setPendingRiskMsg] = useState<{ message: string; tool: string; confirmationId?: string } | null>(null)
+  const [pendingRiskMsg, setPendingRiskMsg] = useState<PendingApproval | null>(null)
+  const [approvalBusy, setApprovalBusy] = useState(false)
   const [speechLang, setSpeechLang]         = useState('en-US')
   const [detectedLang, setDetectedLang]     = useState('en')
   const [clipboardPanel, setClipboardPanel] = useState<ClipboardPanelState>({ text: '', visible: false })
@@ -915,6 +919,7 @@ export default function JarvisPage() {
   const [liveTranscript, setLiveTranscript] = useState('')
   const [audioLevel, setAudioLevel] = useState(0)
   const [showMarkL, setShowMarkL] = useState(false)
+  const [showHome, setShowHome] = useState(false)
   const [bridgeStatus, setBridgeStatus] = useState<string>('stopped')
   // ── n8n workflow state ───────────────────────────────────────────────────────
   const [n8nConnected, setN8nConnected] = useState(false)
@@ -2095,10 +2100,13 @@ export default function JarvisPage() {
           selectedModel: selectedModel || undefined,
           persona,
           offlineMode,
-          // "yes" confirms exactly the action the server showed, by its id.
-          ...(/^(confirm|yes|proceed|do it|تأكيد|نعم)$/i.test(text.trim()) && pendingRiskMsg?.confirmationId
+          // "yes" confirms exactly the action the server showed, by its id;
+          // "cancel"/"no" denies it without asking the model.
+          ...(isApproveWord(text) && pendingRiskMsg?.confirmationId
             ? { confirmRisk: true, confirmationId: pendingRiskMsg.confirmationId }
-            : {}),
+            : isDenyWord(text) && pendingRiskMsg?.confirmationId
+              ? { denyRisk: true, denyReason: 'user', confirmationId: pendingRiskMsg.confirmationId }
+              : {}),
           lang: msgLang,
           platform: platform.type,
         }),
@@ -2118,8 +2126,10 @@ export default function JarvisPage() {
           risk?: { risk: number; level: string; reason: string; requires_confirmation: boolean }
           requiresConfirmation?: boolean
           confirmationId?: string
+          confirmationExpiresAt?: number
+          toolParams?: Record<string, unknown>
         }
-        const { speech, tool, toolResult, emotion, usedModel, usedProvider, domain, confidence, risk, requiresConfirmation, confirmationId, detectedLang: serverLang } = data
+        const { speech, tool, toolResult, emotion, usedModel, usedProvider, domain, confidence, risk, requiresConfirmation, confirmationId, confirmationExpiresAt, toolParams, detectedLang: serverLang } = data
 
         if (tool) setLastToolUsed(tool)
         if (tool && toolResult) handleClickyToolResult(tool, toolResult)
@@ -2142,8 +2152,14 @@ export default function JarvisPage() {
         void speak(speech)
 
         if (requiresConfirmation) {
-          toast('warn', `⚠️ High-risk action detected. Reply "confirm" to proceed or "cancel" to abort.`, 10000)
-          setPendingRiskMsg({ message: text, tool: tool || '', confirmationId })
+          setPendingRiskMsg({
+            message: text,
+            tool: tool || '',
+            confirmationId,
+            toolParams: toolParams || {},
+            reason: risk?.reason || 'This action needs your approval.',
+            expiresAt: approvalExpiry(confirmationExpiresAt),
+          })
         } else {
           setPendingRiskMsg(null)
         }
@@ -2173,6 +2189,7 @@ export default function JarvisPage() {
         risk?: Message['risk']
         requiresConfirmation?: boolean
         confirmationId?: string
+        confirmationExpiresAt?: number
         usedModel?: string
         usedProvider?: string
         domain?: string
@@ -2202,8 +2219,14 @@ export default function JarvisPage() {
               requiresConfirmation,
             })
             if (requiresConfirmation) {
-              toast('warn', `⚠️ High-risk action detected. Reply "confirm" to proceed or "cancel" to abort.`, 10000)
-              setPendingRiskMsg({ message: text, tool: currentTool || '', confirmationId: payload.confirmationId })
+              setPendingRiskMsg({
+                message: text,
+                tool: currentTool || '',
+                confirmationId: payload.confirmationId,
+                toolParams: payload.toolParams || {},
+                reason: currentRisk?.reason || 'This action needs your approval.',
+                expiresAt: approvalExpiry(payload.confirmationExpiresAt),
+              })
               // Still speak the warning so user hears it, then return to idle so they can type
               if (payload.speech) void speak(payload.speech)
               setMode('idle')
@@ -2278,6 +2301,7 @@ export default function JarvisPage() {
                 risk?: Message['risk']
                 requiresConfirmation?: boolean
                 confirmationId?: string
+                confirmationExpiresAt?: number
                 usedModel?: string
                 usedProvider?: string
                 domain?: string
@@ -2298,6 +2322,35 @@ export default function JarvisPage() {
       console.error(e)
     }
   }, [messages, memory, selectedProvider, selectedModel, persona, copilotMode, detectedLang, platform.type, pendingRiskMsg, sendToCopilot, addUserMessage, addAIMessage, speak, toast, pauseMic, resumeMic, markActivity, recordModelResponse, postToCollab])
+
+  // ── Approval card: deny (button or timeout) without asking the model ───────
+  const denyPendingApproval = useCallback(async (reason: 'user' | 'timeout') => {
+    const pendingApproval = pendingRiskMsg
+    setPendingRiskMsg(null)
+    if (!pendingApproval?.confirmationId) return
+    setApprovalBusy(true)
+    try {
+      const res = await fetch('/api/jarvis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'cancel', denyRisk: true, denyReason: reason, confirmationId: pendingApproval.confirmationId }),
+      })
+      // On an error status the action is still dropped here; the server lets it expire.
+      const data = res.ok ? await res.json().catch(() => ({})) as { speech?: string } : {}
+      const speech = data.speech || (reason === 'timeout' ? "No answer in time, so I didn't run it." : "Cancelled. I won't run that.")
+      addAIMessage(speech, 'neutral', null, null)
+      void speak(speech)
+    } catch {
+      addAIMessage("Cancelled. I won't run that.", 'neutral', null, null)
+    } finally {
+      setApprovalBusy(false)
+    }
+  }, [pendingRiskMsg, addAIMessage, speak])
+
+  const approvePendingApproval = useCallback(() => {
+    if (!pendingRiskMsg?.confirmationId) return
+    void sendToJarvis('confirm')
+  }, [pendingRiskMsg, sendToJarvis])
 
   // ── Gemini Live event listeners (Electron only) ────────────────────────────
   useEffect(() => {
@@ -2774,11 +2827,17 @@ export default function JarvisPage() {
               title="View audit log of all tool actions">
               📋 AUDIT
             </button>
-            <button type="button" onClick={() => { setShowMarkL(s => !s); if (!showMarkL) setShowSettings(false) }}
+            <button type="button" onClick={() => { setShowMarkL(s => !s); setShowHome(false); if (!showMarkL) setShowSettings(false) }}
               className="font-mono text-[10px] rounded px-2 py-1 border transition"
               style={{ borderColor: showMarkL ? '#00ff88' : `${mc.ring}44`, color: showMarkL ? '#00ff88' : `${mc.ring}88`, background: showMarkL ? 'rgba(0,255,136,0.08)' : 'transparent' }}
               title="Mark-L features panel — 29 capabilities">
               ⚡ MARK-L
+            </button>
+            <button type="button" onClick={() => { setShowHome(s => !s); setShowMarkL(false) }}
+              className="font-mono text-[10px] rounded px-2 py-1 border transition"
+              style={{ borderColor: showHome ? '#fbbf24' : `${mc.ring}44`, color: showHome ? '#fbbf24' : `${mc.ring}88`, background: showHome ? 'rgba(251,191,36,0.08)' : 'transparent' }}
+              title="Smart home board (Home Assistant)">
+              🏠 HOME
             </button>
             {/* ── Copilot CLI Mode Toggle ── */}
             <button type="button"
@@ -3396,6 +3455,19 @@ export default function JarvisPage() {
             </div>
           )}
 
+          {/* ── Smart home board (overlay) ── */}
+          {showHome && (
+            <div className="absolute inset-y-0 start-0 z-30 w-80 overflow-y-auto border-e p-3 gfai-fade gfai-scroll"
+              style={{ borderColor: `${mc.ring}22`, background: 'rgba(0,5,20,0.96)' }}>
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-mono text-[10px] tracking-widest" style={{ color: mc.ring }}>🏠 SMART HOME</span>
+                <button type="button" aria-label="Close smart home board" onClick={() => setShowHome(false)}
+                  className="text-blue-400/50 hover:text-blue-300 transition text-[10px]">✕</button>
+              </div>
+              <SmartHomeBoard ringColor={mc.ring} onAsk={prompt => void sendToJarvis(prompt)} />
+            </div>
+          )}
+
           {/* ── Agent Dashboard Panel (overlay) ── */}
           {showAgent && (
             <div className="absolute inset-y-0 start-0 z-30 w-[min(640px,85vw)] overflow-y-auto border-e gfai-fade"
@@ -3699,6 +3771,19 @@ export default function JarvisPage() {
                 </div>
               )}
             </div>
+
+            {/* Approval card for a risky action (countdown; no answer = deny) */}
+            {pendingRiskMsg?.confirmationId && (
+              <div className="shrink-0 w-full max-w-2xl px-4 pb-2">
+                <ApprovalCard
+                  approval={pendingRiskMsg}
+                  ringColor={mc.ring}
+                  busy={approvalBusy || mode === 'thinking'}
+                  onApprove={approvePendingApproval}
+                  onDeny={reason => void denyPendingApproval(reason)}
+                />
+              </div>
+            )}
 
             {/* Input */}
             <form onSubmit={handleSubmit} className="shrink-0 w-full max-w-2xl px-4 pb-4 flex gap-2">

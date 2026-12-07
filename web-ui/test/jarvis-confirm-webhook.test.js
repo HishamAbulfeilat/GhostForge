@@ -205,6 +205,39 @@ test("another user cannot confirm (or burn) someone else's pending action", asyn
   assert.deepEqual(own.body.toolParams, { script: 'tell application "Finder" to delete file "C"' })
 })
 
+test('a held action carries its approval deadline (30 s by default)', async () => {
+  state.replies.push(proposal('tell application "Finder" to delete file "D"'))
+  const before = Date.now()
+  const held = await ask('alice', { message: 'delete D' })
+  const at = held.body.confirmationExpiresAt
+  assert.equal(typeof at, 'number')
+  assert.ok(at >= before + 29_000 && at <= Date.now() + 30_000, `expiry ${at - before} ms out`)
+})
+
+test('deny drops the held action without the model, and it can no longer be approved', async () => {
+  state.replies.push(proposal('tell application "Finder" to delete file "E"'))
+  const held = await ask('alice', { message: 'delete E' })
+  const calls = state.modelCalls
+  const denied = await ask('alice', { message: 'cancel', denyRisk: true, confirmationId: held.body.confirmationId })
+  assert.equal(state.modelCalls, calls, 'model was not called for the deny')
+  assert.equal(denied.body.tool, null)
+  assert.equal(denied.body.toolResult, null)
+  assert.match(denied.body.speech, /Cancelled/)
+  const late = await ask('alice', { message: 'yes', confirmRisk: true, confirmationId: held.body.confirmationId })
+  assert.equal(late.body.toolResult, null)
+  assert.match(late.body.speech, /no pending action/)
+})
+
+test('a timed-out approval says so; another user cannot deny someone else\'s action', async () => {
+  state.replies.push(proposal('tell application "Finder" to delete file "F"'))
+  const held = await ask('alice', { message: 'delete F' })
+  const bobDeny = await ask('bob', { message: 'cancel', denyRisk: true, confirmationId: held.body.confirmationId })
+  assert.match(bobDeny.body.speech, /nothing waiting/)
+  const timeout = await ask('alice', { message: 'cancel', denyRisk: true, denyReason: 'timeout', confirmationId: held.body.confirmationId })
+  assert.match(timeout.body.speech, /No answer in time/)
+  assert.equal(timeout.body.toolResult, null)
+})
+
 // ── GitHub webhook → JARVIS ──────────────────────────────────────────────────
 
 async function waitFor(cond, ms = 2000) {

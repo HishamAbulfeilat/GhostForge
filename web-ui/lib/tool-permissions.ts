@@ -43,6 +43,8 @@ export const TOOL_PERMISSION: Record<string, string> = {
 
   // ── system & mac control ─────────────────────────────────────────────────────
   get_system_info: 'system_info',
+  home_status: 'smart_home',
+  home_control: 'smart_home',
   hardware_monitor: 'system_info',
   mac_control: 'mac_control',
   terminal_command: 'terminal',
