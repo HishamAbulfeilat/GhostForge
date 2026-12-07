@@ -7,6 +7,8 @@ import CollabShare from '@/components/CollabShare'
 import { ownKey, sanitizeCollabMessages, sessionIdFromSearch, takeNewCollabMessages, type CollabMessage } from '@/lib/collab-client'
 import LLMfitAutoSwitch from '@/components/LLMfitAutoSwitch'
 import ClickyOverlay from '@/components/ClickyOverlay'
+import WidgetBoard from '@/components/WidgetBoard'
+import OrbitNav from '@/components/OrbitNav'
 import { usePlatform, detectLanguage, getSpeechLang, platformLabel } from '@/lib/platform'
 
 const MarkLPanel = dynamic(() => import('@/components/MarkLPanel'), { ssr: false })
@@ -883,6 +885,7 @@ export default function JarvisPage() {
   const [ttsInfo, setTtsInfo]               = useState<TtsInfo | null>(null)
   const [showSettings, setShowSettings]     = useState(false)
   const [showAudit, setShowAudit]           = useState(false)
+  const [showWidgets, setShowWidgets]       = useState(false)
   const [models, setModels]                 = useState<ModelInfo[]>([])
   const [activeModel, setActiveModel]       = useState<{ provider: string; model: string } | null>(null)
   const [selectedProvider, setSelectedProvider] = useState<string>('')
@@ -2810,6 +2813,13 @@ export default function JarvisPage() {
               style={{ borderColor: `${mc.ring}44`, color: `${mc.ring}99`, background: showSettings ? `${mc.ring}18` : 'transparent' }}>
               ⚙ SETTINGS
             </button>
+            <button type="button" onClick={() => setShowWidgets(s => !s)} aria-pressed={showWidgets}
+              className="font-mono text-[10px] rounded px-2 py-1 border transition"
+              style={{ borderColor: `${mc.ring}44`, color: `${mc.ring}99`, background: showWidgets ? `${mc.ring}18` : 'transparent' }}
+              title="Your widgets: describe one and G.F.A.I builds it">
+              ▦ WIDGETS
+            </button>
+            <OrbitNav ringColor={mc.ring} />
             <CollabShare onJoinSession={(id, transcript) => joinCollabSession(id, sanitizeCollabMessages(transcript))} />
             <button type="button" onClick={() => setShowAudit(s => !s)}
               className="font-mono text-[10px] rounded px-2 py-1 border transition"
@@ -3378,6 +3388,19 @@ export default function JarvisPage() {
 
         {/* ── Main body ── */}
         <div className="relative z-10 flex flex-1 overflow-hidden">
+
+          {/* ── Widgets (overlay, end side) ── */}
+          {showWidgets && (
+            <div className="absolute inset-y-0 end-0 z-30 w-[min(40rem,100%)] overflow-y-auto border-s p-3 gfai-fade gfai-scroll"
+              style={{ borderColor: `${mc.ring}22`, background: 'rgba(0,5,20,0.96)' }}>
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-mono text-[10px] tracking-widest" style={{ color: mc.ring }}>▦ WIDGETS</span>
+                <button type="button" aria-label="Close widgets" onClick={() => setShowWidgets(false)}
+                  className="text-blue-400/50 hover:text-blue-300 transition text-[10px]">✕</button>
+              </div>
+              <WidgetBoard ringColor={mc.ring} />
+            </div>
+          )}
 
           {/* ── Mark-L Panel (overlay) ── */}
           {showMarkL && (
