@@ -201,14 +201,28 @@ jobs:
             echo "result=no eslint config" >> $GITHUB_OUTPUT
           fi
 
+      # Device Studio and Job Hunter account tests drive a real headless
+      # Chromium; without it those 19 tests fail on every run.
+      - name: Install Chromium for browser tests
+        working-directory: web-ui
+        run: npx playwright install --with-deps chromium
+
       - name: Tests (web-ui — includes auth/permission security regressions)
         id: tests
         continue-on-error: true
         working-directory: web-ui
         run: |
           if npm test > /tmp/test-output.txt 2>&1; then STATUS=pass; else STATUS=fail; fi
-          SUMMARY=$(grep -E '^ℹ (pass|fail) ' /tmp/test-output.txt | tr '\n' ' ')
+          # node --test prints TAP when not on a terminal, so read "# pass N" / "# fail N"
+          # (and the "ℹ pass N" spec form too), and show what failed in the log.
+          SUMMARY=$(grep -E '^(ℹ|#) (pass|fail) [0-9]+' /tmp/test-output.txt | tail -2 | sed -E 's/^(ℹ|#) //' | tr '\n' ' ')
           echo "result=${STATUS} — ${SUMMARY}" >> $GITHUB_OUTPUT
+          if [ "$STATUS" = fail ]; then
+            echo "::group::Failing web-ui tests"
+            grep -nE '^\s*not ok |Error|AssertionError' /tmp/test-output.txt | head -80 || true
+            echo "::endgroup::"
+            tail -40 /tmp/test-output.txt
+          fi
           [ "$STATUS" = pass ]
 
       - name: Check .env vs .env.example
