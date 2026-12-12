@@ -3999,7 +3999,7 @@ export async function POST(req: NextRequest) {
       if (aiResp.tool === 'home_control' && !risk.requires_confirmation && risk.level !== 'danger') {
         const held = await homeControlNeedingApproval(aiResp.toolParams || {})
         if (held) {
-          aiResp = { ...aiResp, toolParams: held }
+          aiResp.toolParams = held
           risk = { risk: 50, level: 'warn', reason: 'Unlocking or opening a door, gate or garage', requires_confirmation: true }
         }
       }
