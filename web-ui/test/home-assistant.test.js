@@ -245,3 +245,103 @@ test('the Jarvis page has the smart home board, and its controls use logical uti
   assert.doesNotMatch(board, /\b(ml|mr|pl|pr)-\d|text-(left|right)\b/)
   assert.match(board, /onAsk\(`unlock the/, 'unlock goes through G.F.A.I approval')
 })
+
+// ── Approval is decided on the device a name resolves to ────────────────────
+
+test('a resolved unlock or open counts as sensitive, whatever words asked for it', () => {
+  assert.equal(ha.isSensitiveCall(ha.serviceFor('lock.front_door', 'turn_off')), true, 'turn_off on a lock unlocks it')
+  assert.equal(ha.isSensitiveCall(ha.serviceFor('cover.garage', 'turn_on')), true, 'turn_on on a cover opens it')
+  assert.equal(ha.isSensitiveCall(ha.serviceFor('cover.garage', 'toggle')), true, 'toggle may open a cover')
+  assert.equal(ha.isSensitiveCall(ha.serviceFor('lock.front_door', 'lock')), false)
+  assert.equal(ha.isSensitiveCall(ha.serviceFor('cover.garage', 'close')), false)
+  assert.equal(ha.isSensitiveCall(ha.serviceFor('light.kitchen', 'turn_off')), false)
+})
+
+test('control: "turn off the front door" does not unlock it without approval', async () => {
+  const hass = fakeHass(HOME)
+  const r = await ha.controlDevice(CFG, 'front door', 'turn_off', undefined, { fetchImpl: hass.fetchImpl, pollMs: 1 })
+  assert.equal(r.ok, false)
+  assert.equal(r.needsApproval, true)
+  assert.match(r.message, /approval/)
+  assert.ok(!hass.calls.some(c => c.method === 'POST'), 'no service was called')
+  assert.equal(hass.states.get('lock.front_door').state, 'locked')
+})
+
+test('control: "turn on the garage" does not open it without approval', async () => {
+  const hass = fakeHass(HOME.map(e => e.entity_id === 'cover.garage' ? { ...e, state: 'closed' } : e))
+  const r = await ha.controlDevice(CFG, 'garage', 'turn_on', undefined, { fetchImpl: hass.fetchImpl, pollMs: 1 })
+  assert.equal(r.needsApproval, true)
+  assert.ok(!hass.calls.some(c => c.method === 'POST'))
+})
+
+test('control: an approved unlock runs and is verified', async () => {
+  const hass = fakeHass(HOME)
+  const r = await ha.controlDevice(CFG, 'lock.front_door', 'unlock', undefined, { fetchImpl: hass.fetchImpl, pollMs: 1, allowSensitive: true })
+  assert.equal(r.ok, true)
+  assert.equal(r.verified, true)
+  assert.equal(hass.states.get('lock.front_door').state, 'unlocked')
+})
+
+test('control: exact mode matches entity ids only, never names', async () => {
+  const hass = fakeHass(HOME)
+  const fuzzy = await ha.controlDevice(CFG, 'l.front', 'turn_off', undefined, { fetchImpl: hass.fetchImpl, exact: true })
+  assert.equal(fuzzy.ok, false)
+  assert.match(fuzzy.message, /couldn't find/)
+  const exact = await ha.controlDevice(CFG, 'light.kitchen', 'turn_on', undefined, { fetchImpl: hass.fetchImpl, pollMs: 1, exact: true })
+  assert.equal(exact.verified, true)
+})
+
+test('sensitiveTarget names the lock or cover a call would unlock or open', async () => {
+  const hass = fakeHass(HOME)
+  const opts = { fetchImpl: hass.fetchImpl }
+  assert.equal(await ha.sensitiveTarget(CFG, 'front door', 'turn_off', undefined, opts), 'lock.front_door')
+  assert.equal(await ha.sensitiveTarget(CFG, 'garage', 'turn_on', undefined, opts), 'cover.garage')
+  assert.equal(await ha.sensitiveTarget(CFG, 'front door', 'lock', undefined, opts), null)
+  assert.equal(await ha.sensitiveTarget(CFG, 'kitchen ceiling', 'turn_off', undefined, opts), null)
+  assert.equal(await ha.sensitiveTarget(CFG, 'toaster', 'turn_off', undefined, opts), null)
+})
+
+test('board API: a look-alike id can not reach a lock through name matching', async () => {
+  const hass = fakeHass(HOME)
+  const file = path.join(WEB_UI, 'app/api/jarvis/home/route.ts')
+  const out = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+  }).outputText
+  const mod = new Module(file, module)
+  mod.filename = file
+  mod.paths = Module._nodeModulePaths(path.dirname(file))
+  const fakeHa = {
+    ...ha,
+    controlDevice: (cfg, target, action, value, opts = {}) => ha.controlDevice(cfg, target, action, value, { ...opts, fetchImpl: hass.fetchImpl, pollMs: 1 }),
+  }
+  mod.require = req => {
+    if (Object.hasOwn(stubs, req)) return stubs[req]
+    if (req === '@/lib/home-assistant') return fakeHa
+    return require(req)
+  }
+  mod._compile(out, file)
+  const saved = { url: process.env.HASS_URL, token: process.env.HASS_TOKEN }
+  process.env.HASS_URL = 'http://ha.test:8123'
+  process.env.HASS_TOKEN = 'tok'
+  try {
+    const sneaky = await mod.exports.POST({ json: async () => ({ entityId: 'l.front', action: 'turn_off' }) })
+    assert.notEqual(sneaky.status, 200)
+    const direct = await mod.exports.POST({ json: async () => ({ entityId: 'lock.front_door', action: 'turn_off' }) })
+    assert.equal(direct.status, 403)
+    assert.equal(hass.states.get('lock.front_door').state, 'locked')
+    assert.ok(!hass.calls.some(c => c.method === 'POST'))
+  } finally {
+    if (saved.url === undefined) delete process.env.HASS_URL; else process.env.HASS_URL = saved.url
+    if (saved.token === undefined) delete process.env.HASS_TOKEN; else process.env.HASS_TOKEN = saved.token
+  }
+})
+
+test('G.F.A.I runs a held unlock only for the approved stored call', () => {
+  const src = fs.readFileSync(path.join(WEB_UI, 'app/api/jarvis/route.ts'), 'utf8')
+  assert.match(src, /controlDevice\(cfg, target, action, params\.value, \{ allowSensitive: approved \}\)/)
+  assert.match(src, /executeTool\(pending\.tool, pending\.toolParams, currentUser, true\)/)
+  assert.match(src, /aiResp\.tool === 'home_control'[\s\S]{0,200}homeControlNeedingApproval/)
+  // Every other executeTool call keeps the default (not approved).
+  const calls = src.match(/executeTool\([^)]*\)/g) || []
+  assert.equal(calls.filter(c => /,\s*true\)$/.test(c)).length, 1)
+})

@@ -611,9 +611,37 @@ async function webSearchDeep(query: string): Promise<string> {
   return `Vane search not available. Start Vane: docker run -d -p 3100:3000 itzcrazykns1337/vane:latest\nQuery was: "${query}"`
 }
 
+/**
+ * For a home_control call that would unlock or open once its target is
+ * resolved, the params to hold for approval (pinned to the resolved entity id,
+ * so the approved run acts on exactly the device the card showed). Null when
+ * the call is not sensitive or Home Assistant is not set up / unreachable (the
+ * run itself still refuses to unlock or open without approval).
+ */
+async function homeControlNeedingApproval(params: Record<string, string>): Promise<Record<string, string> | null> {
+  const ha = await import('@/lib/home-assistant')
+  const cfg = ha.hassConfig()
+  if (!cfg) return null
+  const target = String(params.target || params.entity || params.device || '').trim()
+  const action = String(params.action || '').trim().toLowerCase()
+  if (!target) return null
+  try {
+    const entityId = await ha.sensitiveTarget(cfg, target, action, params.value)
+    return entityId ? { ...params, target: entityId, action } : null
+  } catch {
+    return null
+  }
+}
+
 // ── Tool executor ─────────────────────────────────────────────────────────────
 
-async function executeTool(tool: string, params: Record<string, string>, currentUser?: Pick<GhostUser, 'username' | 'role' | 'permissions'> | null): Promise<string> {
+async function executeTool(
+  tool: string,
+  params: Record<string, string>,
+  currentUser?: Pick<GhostUser, 'username' | 'role' | 'permissions'> | null,
+  /** True only for the stored action the user just approved. */
+  approved = false,
+): Promise<string> {
   // Windows/Linux host: macOS-only tools run through the matching Mark-LIV action
   if (process.platform !== 'darwin') {
     const mapped = macToolToMarkLiv(tool, params)
@@ -3218,7 +3246,8 @@ Maximum-quality option: qwen3.5:27b (slower; leaves less memory for apps and com
       const action = String(params.action || '').trim().toLowerCase()
       if (!target) return 'Which device? Pass a target name or entity id.'
       try {
-        const result = await ha.controlDevice(cfg, target, action, params.value)
+        // Unlock/open runs only after the user approved this stored call.
+        const result = await ha.controlDevice(cfg, target, action, params.value, { allowSensitive: approved })
         return result.message
       } catch (e) {
         return `Smart home error: ${e instanceof Error ? e.message : 'unknown error'}`
@@ -3804,7 +3833,7 @@ export async function POST(req: NextRequest) {
         if (neededPerm && !hasPermission(currentUser, neededPerm)) {
           pendingToolResult = `Permission denied — your account lacks "${permissionForTool(pending.tool)}"`
         } else {
-          pendingToolResult = await executeTool(pending.tool, pending.toolParams, currentUser)
+          pendingToolResult = await executeTool(pending.tool, pending.toolParams, currentUser, true)
         }
         void auditLog({
           level: 'info',
@@ -3964,7 +3993,16 @@ export async function POST(req: NextRequest) {
     let riskAssessment: ReturnType<typeof assessRisk> | null = null
 
     if (aiResp.tool && aiResp.tool !== 'null') {
-      const risk = assessRisk(aiResp.tool, aiResp.toolParams || {})
+      let risk = assessRisk(aiResp.tool, aiResp.toolParams || {})
+      // A spoken name ("the front door", "the garage") only shows what it would
+      // unlock or open once it is resolved, so ask Home Assistant before running.
+      if (aiResp.tool === 'home_control' && !risk.requires_confirmation && risk.level !== 'danger') {
+        const held = await homeControlNeedingApproval(aiResp.toolParams || {})
+        if (held) {
+          aiResp = { ...aiResp, toolParams: held }
+          risk = { risk: 50, level: 'warn', reason: 'Unlocking or opening a door, gate or garage', requires_confirmation: true }
+        }
+      }
       riskAssessment = risk
 
       void auditLog({

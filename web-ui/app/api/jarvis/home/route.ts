@@ -48,7 +48,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const result = await controlDevice(cfg, entityId, action, value)
+    // Exact ids only, and never unlock/open: the check above sees the id the
+    // board sent, this one sees the device it resolves to.
+    const result = await controlDevice(cfg, entityId, action, value, { exact: true })
+    if (result.needsApproval) {
+      return NextResponse.json({ error: 'Unlocking or opening needs your approval. Ask G.F.A.I to do it.' }, { status: 403 })
+    }
     void auditLog({
       level: 'info',
       event: 'home_control',

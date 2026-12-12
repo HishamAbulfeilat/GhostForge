@@ -91,6 +91,18 @@ export interface ServiceCall {
   data: Record<string, unknown>
 }
 
+/**
+ * True when a resolved service call unlocks a lock or opens a cover (a door,
+ * gate or garage). This is the check that counts: it looks at the device the
+ * name resolved to, so "turn off the front door" or "turn on the garage" can't
+ * slip past the approval rule that `isSensitiveHomeAction` applies to raw text.
+ */
+export function isSensitiveCall(call: ServiceCall): boolean {
+  if (call.domain === 'lock') return call.service === 'unlock'
+  if (call.domain === 'cover') return call.service === 'open_cover' || call.service === 'toggle'
+  return false
+}
+
 /** Map a G.F.A.I action on an entity to a Home Assistant service call. */
 export function serviceFor(entityId: string, action: string, value?: string): ServiceCall | { error: string } {
   if (!isEntityId(entityId)) return { error: 'Unknown device.' }
@@ -242,6 +254,8 @@ export interface ControlResult {
   entityId?: string
   name?: string
   state?: string
+  /** The call would unlock or open, and the caller did not have approval. */
+  needsApproval?: boolean
   message: string
 }
 
@@ -254,12 +268,26 @@ export async function controlDevice(
   target: string,
   action: string,
   value?: string,
-  opts: { fetchImpl?: FetchLike; verifyTimeoutMs?: number; pollMs?: number; entities?: HassEntity[] } = {},
+  opts: {
+    fetchImpl?: FetchLike
+    verifyTimeoutMs?: number
+    pollMs?: number
+    entities?: HassEntity[]
+    /** Only an exact entity id may match (the board sends ids, never names). */
+    exact?: boolean
+    /**
+     * Unlocking or opening runs only when the user approved this exact call.
+     * Off by default, so every caller that did not ask for approval is refused.
+     */
+    allowSensitive?: boolean
+  } = {},
 ): Promise<ControlResult> {
   const { fetchImpl, verifyTimeoutMs = 4000, pollMs = 400 } = opts
   if (!HOME_ACTIONS.includes(action as HomeAction)) return { ok: false, verified: false, message: `Unknown action "${action}".` }
   const entities = opts.entities ?? await listStates(cfg, fetchImpl)
-  const ranked = rankEntities(entities, target, CONTROLLABLE_DOMAINS)
+  const ranked = opts.exact
+    ? entities.filter(e => e.entity_id === target && CONTROLLABLE_DOMAIN_SET.has(entityDomain(e.entity_id))).map(entity => ({ entity, score: -100 }))
+    : rankEntities(entities, target, CONTROLLABLE_DOMAINS)
   if (ranked.length === 0) return { ok: false, verified: false, message: `I couldn't find a device called "${target}".` }
   const top = ranked[0].entity
   // Two equally good matches: ask instead of guessing which one to switch.
@@ -269,6 +297,16 @@ export async function controlDevice(
   }
   const call = serviceFor(top.entity_id, action, value)
   if ('error' in call) return { ok: false, verified: false, entityId: top.entity_id, name: friendlyName(top), message: call.error }
+  if (isSensitiveCall(call) && !opts.allowSensitive) {
+    return {
+      ok: false,
+      verified: false,
+      needsApproval: true,
+      entityId: top.entity_id,
+      name: friendlyName(top),
+      message: `Unlocking or opening ${friendlyName(top)} needs your approval.`,
+    }
+  }
 
   await callService(cfg, call, fetchImpl)
 
@@ -304,6 +342,27 @@ export async function controlDevice(
     state: last?.state,
     message: `I sent it, but ${name} still shows ${last?.state ?? 'no state'}. It may need a moment, or it didn't respond.`,
   }
+}
+
+/**
+ * The entity id a home_control call would unlock or open, or null when it
+ * wouldn't (or when it is ambiguous or unknown, which controlDevice refuses
+ * anyway). G.F.A.I uses this to hold the call for approval before running it.
+ */
+export async function sensitiveTarget(
+  cfg: HassConfig,
+  target: string,
+  action: string,
+  value?: string,
+  opts: { fetchImpl?: FetchLike; entities?: HassEntity[] } = {},
+): Promise<string | null> {
+  if (!HOME_ACTIONS.includes(action as HomeAction)) return null
+  const entities = opts.entities ?? await listStates(cfg, opts.fetchImpl)
+  const ranked = rankEntities(entities, target, CONTROLLABLE_DOMAINS)
+  if (ranked.length === 0) return null
+  if (ranked.length > 1 && ranked[1].score === ranked[0].score) return null
+  const call = serviceFor(ranked[0].entity.entity_id, action, value)
+  return 'error' in call || !isSensitiveCall(call) ? null : ranked[0].entity.entity_id
 }
 
 /** Short spoken/text summary of matching devices for home_status. */
