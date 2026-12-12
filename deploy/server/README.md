@@ -13,7 +13,9 @@ bridge need a desktop machine and are not part of this setup.
    - `ACCESS_PIN=` your sign-in PIN, 8 characters or more
    - optional AI keys: `OPENROUTER_API_KEY=` or `GOOGLE_GENERATIVE_AI_API_KEY=`
 4. `cd ~/ghostforge-deploy && docker compose up -d --build`
-5. Point your proxy at 127.0.0.1:3002. Caddy example:
+5. Point your proxy at 127.0.0.1:3002. The compose file sets `TRUSTED_PROXY=1`, so login
+   lockouts and rate limits use the address your proxy reports; keep the port bound to
+   127.0.0.1 so nothing else can reach the app and fake that address. Caddy example:
 
        ghostforge.example.com {
            encode zstd gzip

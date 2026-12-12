@@ -9,6 +9,11 @@ services:
     container_name: ghostforge-app
     restart: unless-stopped
     env_file: .env
+    environment:
+      # Only the reverse proxy on this host can reach 127.0.0.1:3002, so the
+      # X-Forwarded-For it appends is the real client address. Without this,
+      # every visitor shares one login-lockout key and a bot can lock you out.
+      TRUSTED_PROXY: "1"
     ports:
       - "127.0.0.1:3002:3000"
     volumes:
