@@ -201,6 +201,12 @@ jobs:
             echo "result=no eslint config" >> $GITHUB_OUTPUT
           fi
 
+      # Device Studio and Job Hunter account tests drive a real headless
+      # Chromium; without it those 19 tests fail on every run.
+      - name: Install Chromium for browser tests
+        working-directory: web-ui
+        run: npx playwright install --with-deps chromium
+
       - name: Tests (web-ui — includes auth/permission security regressions)
         id: tests
         continue-on-error: true
