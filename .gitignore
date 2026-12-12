@@ -58,3 +58,6 @@ apps/worlds/*/.git/
 
 # oh-my-claudecode local session state
 .omc/
+
+# A node_modules symlink (not just a folder) must never be committed either.
+**/node_modules
