@@ -41,7 +41,7 @@ jobs:
       matrix:
         language: [javascript-typescript, python]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Visibility decides whether results can be uploaded. Read it from the API:
       # scheduled runs carry no repository details in their event payload.
       - name: Repository visibility
