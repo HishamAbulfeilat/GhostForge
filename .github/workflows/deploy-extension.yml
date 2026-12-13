@@ -12,7 +12,7 @@ jobs:
     # Only run if Vercel secrets are configured — can't use secrets in job-level if, so always run and check inside
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check Vercel secrets
         id: check-secrets
