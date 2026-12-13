@@ -13,19 +13,19 @@
     "lint": "eslint ."
   },
   "dependencies": {
-    "@ai-sdk/deepseek": "^3.0.93",
-    "@ai-sdk/google": "^4.0.130",
-    "@ai-sdk/openai": "^4.0.128",
+    "@ai-sdk/deepseek": "^3.0.97",
+    "@ai-sdk/google": "^4.0.137",
+    "@ai-sdk/openai": "^4.0.133",
     "@anthropic-ai/sdk": "^0.128.0",
     "@monaco-editor/react": "^4.7.0",
     "@pixi/react": "^7.1.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-web-links": "^0.12.0",
     "@xterm/xterm": "^6.0.0",
-    "ai": "^7.0.188",
+    "ai": "^7.1.4",
     "docx": "^9.16.2",
     "lucide-react": "^0.400.0",
-    "mammoth": "^1.13.0",
+    "mammoth": "^1.13.1",
     "next": "^15.5.26",
     "novnc-next": "^1.0.0",
     "phaser": "^3.90.0",
@@ -60,6 +60,6 @@
   },
   "overrides": {
     "postcss": "$postcss",
-    "ws": "^8.23.1"
+    "ws": "^8.23.2"
   }
 }
