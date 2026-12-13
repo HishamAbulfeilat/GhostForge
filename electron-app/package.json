@@ -37,7 +37,7 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
-    "@capacitor/android": "^8.5.2",
+    "@capacitor/android": "^9.1.1",
     "@capacitor/cli": "^8.4.3",
     "@capacitor/core": "^8.5.2",
     "@capacitor/ios": "^8.5.2",
