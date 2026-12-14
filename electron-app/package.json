@@ -43,7 +43,7 @@
     "@capacitor/ios": "^8.5.2",
     "@electron/notarize": "^2.5.0",
     "@types/node": "^26.6.11",
-    "electron": "^44.9.1",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "typescript": "^7.0.2"
   },
