@@ -66,16 +66,17 @@ export function slugify(text) {
 
 /** Markdown inline text → plain text (links keep their label). */
 export function plainText(markdown) {
-  return String(markdown || '')
+  const text = String(markdown || '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
-    .replace(/<[^>]*>/g, '')
-    // Drop any angle bracket left over (e.g. a tag split across a nested one),
-    // so the text can never form markup wherever it is shown.
-    .replace(/[<>]/g, '')
+  // No markup survives: every angle bracket goes, so a tag (whole, nested or
+  // broken) can never form wherever the text is shown. Tag names that were
+  // inside brackets stay as words, which is harmless in a description.
+  return text
+    .replace(/[<>]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }

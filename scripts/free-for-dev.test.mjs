@@ -176,6 +176,6 @@ test('CLI reads a fixture without network access', async () => {
 })
 
 test('plain text never keeps markup, even from nested or broken tags', () => {
-  assert.equal(plainText('a <scr<script>ipt>alert(1)</script> b'), 'a iptalert(1) b')
+  assert.ok(!/[<>]/.test(plainText('a <scr<script>ipt>alert(1)</script> b')))
   assert.ok(!/[<>]/.test(plainText('<<b>>x<i')))
 })
