@@ -72,7 +72,10 @@ export function plainText(markdown) {
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
-    .replace(/<[^>]+>/g, '')
+    .replace(/<[^>]*>/g, '')
+    // Drop any angle bracket left over (e.g. a tag split across a nested one),
+    // so the text can never form markup wherever it is shown.
+    .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
 }

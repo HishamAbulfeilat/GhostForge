@@ -12,6 +12,7 @@ import {
   formatFreeForDev,
   loadFreeForDev,
   parseFreeForDev,
+  plainText,
   safeUrl,
   searchFreeForDev,
 } from '../web-ui/lib/free-for-dev.mjs'
@@ -112,7 +113,7 @@ test('formatter lists categories, results with links, and attribution', () => {
 
   const answer = formatFreeForDev(catalog, { query: 'postgres' })
   assert.match(answer, /• PgHost \[Managed Data Services\]/)
-  assert.match(answer, /https:\/\/pghost\.example\.com\//)
+  assert.ok(answer.includes('\n  https://pghost.example.com/\n'), 'each result carries its link on its own line')
   assert.match(answer, /pricing page/)
 
   assert.match(formatFreeForDev(catalog, { query: 'quantum teleporter' }), /No match/)
@@ -172,4 +173,9 @@ test('CLI reads a fixture without network access', async () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('plain text never keeps markup, even from nested or broken tags', () => {
+  assert.equal(plainText('a <scr<script>ipt>alert(1)</script> b'), 'a iptalert(1) b')
+  assert.ok(!/[<>]/.test(plainText('<<b>>x<i')))
 })
