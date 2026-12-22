@@ -98,3 +98,14 @@ launches the real Electron binary rather than mocking the download.
 used when electron-builder downloads platform binaries for packaging; it is not
 in the shipped app bundle and no shipped code path reaches it.
 **Status**: Accepted
+
+## ADR-008: free-for.dev — read live, one parser, never bundled
+**Date**: 2026-12-22
+**Decision**: The free-for.dev list (github.com/ripienaar/free-for-dev) is read
+from its upstream README at run time and cached in memory for six hours, with the
+last good copy served (marked stale) when a refresh fails. One plain-JS module,
+`web-ui/lib/free-for-dev.mjs`, parses and searches it for the web API, the JARVIS
+`free_dev_services` tool and the CLI. Only http(s) links are kept.
+**Reason**: The list changes daily, so a copied snapshot goes stale; upstream has
+no licence file, so linking with credit is the respectful way to use it.
+**Status**: Accepted

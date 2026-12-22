@@ -155,6 +155,7 @@ export const TOOL_PERMISSION: Record<string, string> = {
   web_search_deep: 'web_search',
   list_design_md: 'chat',
   design_resources: 'chat',
+  free_dev_services: 'chat',
   task_steps: 'chat',
 
   // ── team orchestration ───────────────────────────────────────────────────────

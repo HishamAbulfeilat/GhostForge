@@ -336,7 +336,7 @@ const API_ROUTES = [
   'jarvis/route.ts', 'chat/route.ts', 'execute/route.ts',
   'auth/route.ts', 'copilot/route.ts', 'models/route.ts',
   'models/local/route.ts', 'models/install/route.ts', 'models/recommend/route.ts',
-  'marketplace/route.ts', 'huggingface/route.ts', 'awesome-llm-apps/route.ts',
+  'marketplace/route.ts', 'huggingface/route.ts', 'awesome-llm-apps/route.ts', 'free-for-dev/route.ts',
   'doctor/route.ts', 'files/route.ts', 'dashboard/route.ts',
   'metrics/route.ts', 'webhook/route.ts', 'bridge-status/route.ts',
   'mac-control/route.ts', 'llmfit/route.ts', 'push/route.ts',

@@ -27,7 +27,33 @@ interface AwesomeApp {
   url: string
 }
 
-type Tab = 'claude' | 'commands' | 'huggingface' | 'awesome'
+type Tab = 'claude' | 'commands' | 'huggingface' | 'awesome' | 'freedev'
+
+interface FreeDevItem {
+  id: string
+  name: string
+  url: string
+  description: string
+  category: string
+  categoryName: string
+  provider?: string
+}
+
+interface FreeDevCategory {
+  id: string
+  name: string
+  count: number
+}
+
+interface FreeDevResponse {
+  items: FreeDevItem[]
+  categories: FreeDevCategory[]
+  total: number
+  offset: number
+  fetchedAt?: string
+  stale?: boolean
+  error?: string
+}
 
 interface Source {
   id: string
@@ -110,6 +136,7 @@ export default function MarketplacePage() {
             { key: 'commands' as Tab, label: 'Commands', icon: '⚡' },
             { key: 'huggingface' as Tab, label: 'HuggingFace', icon: '🤗' },
             { key: 'awesome' as Tab, label: 'Awesome LLM Apps', icon: '🏆' },
+            { key: 'freedev' as Tab, label: 'Free for Dev', icon: '🆓' },
           ]).map(tab => (
             <button
               key={tab.key}
@@ -132,6 +159,7 @@ export default function MarketplacePage() {
       {activeTab === 'commands' && <CommandsTab />}
       {activeTab === 'huggingface' && <HuggingFaceTab />}
       {activeTab === 'awesome' && <AwesomeLLMTab />}
+      {activeTab === 'freedev' && <FreeForDevTab />}
     </div>
   )
 }
@@ -710,6 +738,175 @@ function AwesomeLLMTab() {
             ))}
           </div>
         )}
+      </div>
+    </main>
+  )
+}
+
+/* ─────────────────── Free for Dev Tab ─────────────────── */
+
+const FREE_DEV_PAGE = 60
+
+// Free-tier developer services from free-for.dev, read live from
+// github.com/ripienaar/free-for-dev through /api/free-for-dev.
+function FreeForDevTab() {
+  const [items, setItems] = useState<FreeDevItem[]>([])
+  const [categories, setCategories] = useState<FreeDevCategory[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState('')
+  const [stale, setStale] = useState(false)
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('all')
+
+  // Wait for a pause in typing before searching.
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [search])
+
+  const fetchPage = useCallback(async (offset: number): Promise<FreeDevResponse | null> => {
+    const params = new URLSearchParams({ limit: String(FREE_DEV_PAGE), offset: String(offset) })
+    if (category !== 'all') params.set('category', category)
+    if (query) params.set('q', query)
+    try {
+      const res = await fetch(`/api/free-for-dev?${params}`)
+      const data = await res.json() as FreeDevResponse
+      if (!res.ok) {
+        setError(data.error || 'Could not load the free-for.dev list.')
+        return null
+      }
+      setError('')
+      return data
+    } catch {
+      setError('Could not load the free-for.dev list.')
+      return null
+    }
+  }, [category, query])
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    void fetchPage(0).then(data => {
+      if (cancelled) return
+      setItems(data?.items ?? [])
+      setTotal(data?.total ?? 0)
+      if (data?.categories?.length) setCategories(data.categories)
+      setStale(Boolean(data?.stale))
+      setLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [fetchPage])
+
+  const loadMore = async () => {
+    setLoadingMore(true)
+    const data = await fetchPage(items.length)
+    if (data) setItems(prev => [...prev, ...data.items])
+    setLoadingMore(false)
+  }
+
+  return (
+    <main>
+      <div className="space-y-2 px-4 py-3">
+        <p className="text-xs text-gray-500">
+          Free tiers for developers (hosting, databases, email, CI, AI APIs and more), from the community list{' '}
+          <a href="https://free-for.dev" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">free-for.dev</a>.
+          You can also ask G.F.A.I, for example &ldquo;any free Postgres hosting?&rdquo;
+        </p>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="search"
+            placeholder="What do you need? e.g. postgres, email sending, static hosting…"
+            aria-label="Search free developer services"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-sm text-gray-200 placeholder-gray-600 outline-none focus:border-white/20"
+          />
+          <select
+            aria-label="Category"
+            value={category}
+            onChange={e => setCategory(e.target.value)}
+            className="rounded-lg border border-white/[0.08] bg-[#080d18] px-2 py-1.5 text-sm text-gray-200 outline-none focus:border-white/20"
+          >
+            <option value="all">All categories</option>
+            {categories.map(c => (
+              <option key={c.id} value={c.id}>{c.name} ({c.count})</option>
+            ))}
+          </select>
+        </div>
+        <span className="text-[10px] text-gray-600">
+          {loading ? 'Loading…' : `${total} services`}
+          {stale ? ' · showing a cached copy, the live list could not be reached' : ''}
+        </span>
+      </div>
+
+      <div className="px-4 pb-8 max-w-6xl mx-auto">
+        {loading ? (
+          <div role="status" className="flex h-40 items-center justify-center">
+            <span className="sr-only">Loading…</span>
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-transparent border-t-amber-400" />
+          </div>
+        ) : error ? (
+          <p role="alert" className="py-12 text-center text-sm text-rose-400">
+            {error}{' '}
+            <a href="https://free-for.dev" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">Open free-for.dev ↗</a>
+          </p>
+        ) : items.length === 0 ? (
+          <p className="py-12 text-center text-sm text-gray-600">No services found.</p>
+        ) : (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {items.map(item => (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-2 rounded-lg border border-white/[0.06] bg-[#080d18] p-3.5 transition hover:border-white/[0.12]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-100 leading-tight break-words">{item.name}</p>
+                      {item.provider && <p className="text-[10px] text-gray-500">{item.provider}</p>}
+                    </div>
+                    <span className="shrink-0 max-w-[50%] truncate rounded bg-emerald-900/40 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 border border-emerald-700/40">
+                      {item.categoryName}
+                    </span>
+                  </div>
+                  {item.description && (
+                    <p className="text-[11px] text-gray-500 leading-snug line-clamp-4">{item.description}</p>
+                  )}
+                  <div className="mt-auto flex gap-1.5">
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 rounded border border-sky-800/50 bg-sky-950/30 px-3 py-1.5 text-center text-xs font-medium text-sky-300 transition hover:bg-sky-900/40"
+                    >
+                      Open ↗<span className="sr-only"> {item.name}</span>
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {items.length < total && (
+              <div className="mt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void loadMore()}
+                  disabled={loadingMore}
+                  className="rounded border border-white/[0.12] bg-white/[0.04] px-4 py-1.5 text-xs text-gray-300 transition hover:bg-white/[0.08] disabled:opacity-50"
+                >
+                  {loadingMore ? 'Loading…' : `Show more (${total - items.length} left)`}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        <p className="mt-6 text-center text-[10px] text-gray-600">
+          List by the contributors of{' '}
+          <a href="https://github.com/ripienaar/free-for-dev" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:underline">ripienaar/free-for-dev</a>
+          , read live and not stored by GhostForge. Free tiers change, so check each provider&apos;s pricing page.
+        </p>
       </div>
     </main>
   )

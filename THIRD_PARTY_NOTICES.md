@@ -58,3 +58,12 @@ are not bundled because the scene does not load them.
 These match upstream's majors. `pixi-viewport` 5 declares a Pixi 6 peer range
 but is used with Pixi 7 exactly as upstream does, so `web-ui/.npmrc` sets
 `legacy-peer-deps=true`.
+
+## Linked, not bundled: ripienaar/free-for-dev
+
+The Marketplace's Free for Dev tab, the JARVIS `free_dev_services` tool and
+`ghostforge free-for-dev` read the list at <https://github.com/ripienaar/free-for-dev>
+(published at <https://free-for.dev>) live, at run time, and keep it only in
+memory. No copy of that list is stored in this repository: upstream publishes no
+licence file, so GhostForge shows its entries with a link back and credit to its
+contributors instead of redistributing them. Test fixtures are hand-written.
