@@ -66,6 +66,11 @@ const COMMAND_SPECS = {
     script: path.join(ROOT, 'scripts', 'awesome-llm-apps.mjs'),
     summary: 'List and search the curated Awesome LLM Apps catalog',
   },
+  'free-for-dev': {
+    kind: 'node',
+    script: path.join(ROOT, 'scripts', 'free-for-dev.mjs'),
+    summary: 'Search free-tier developer services from free-for.dev',
+  },
   n8n: {
     kind: 'node',
     script: path.join(ROOT, 'scripts', 'n8n.mjs'),
@@ -99,6 +104,7 @@ function buildHelp() {
     '  collab             Create, view, and post to collaboration sessions',
     '  device-status      Check device status and push notifications',
     '  awesome-llm-apps   List and search the curated Awesome LLM Apps catalog',
+    '  free-for-dev       Search free-tier developer services (free-for.dev)',
     '  n8n                List, inspect, and trigger active n8n webhooks',
     '  package-apps       Build macOS, Windows, Linux, or Android packages',
     '  help               Show this help',
@@ -123,6 +129,7 @@ function buildHelp() {
     '  ghostforge users list',
     '  ghostforge collab create',
     '  ghostforge awesome-llm-apps list',
+    '  ghostforge free-for-dev search "postgres database"',
     '  ghostforge package-apps linux --dry-run',
     '',
   ].join('\n')

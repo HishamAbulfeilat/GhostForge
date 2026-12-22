@@ -89,6 +89,7 @@ and Play Store publishing.
 ### Integrations
 - **n8n Workflows** — Visual workflow automation, with shipped agent, deploy, and PR workflows
 - **HuggingFace** — Browse and install 2M+ models (`ghostforge models`)
+- **Free for Dev** — Ask JARVIS for free-tier services ("any free Postgres hosting?") or browse them in the Marketplace's Free for Dev tab and `ghostforge free-for-dev`; read live from the community list [free-for.dev](https://free-for.dev)
 - **Email & Calendar** — JARVIS reads and writes mail and events through the GhostForge API service
 - **Google AI Studio** — List, update, test, and compare AI Studio apps
 - **AI Bridge (Mark-LV + OpenJarvis)** — One FastAPI service (`mark-l-bridge/`, `:8765`) unifying real-time Gemini Live voice, screen/webcam vision, and computer control (Mark-LV) with a local-first, Ollama-backed agent runtime (OpenJarvis, opt-in) — see `mark-l-bridge/README.md`

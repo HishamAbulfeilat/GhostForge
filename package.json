@@ -18,7 +18,9 @@
     "agents:watchdog": "node scripts/agents/watchdog.mjs",
     "test:agents": "node --test scripts/agents/*.test.mjs scripts/agents/lib/*.test.mjs",
     "awesome-llm-apps": "node scripts/awesome-llm-apps.mjs",
-    "test:awesome-llm-apps": "node --test scripts/awesome-llm-apps.test.mjs"
+    "test:awesome-llm-apps": "node --test scripts/awesome-llm-apps.test.mjs",
+    "free-for-dev": "node scripts/free-for-dev.mjs",
+    "test:free-for-dev": "node --test scripts/free-for-dev.test.mjs"
   },
   "dependencies": {
     "node-pty": "^1.1.0",

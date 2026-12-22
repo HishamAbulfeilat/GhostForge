@@ -53,6 +53,7 @@ surface. The evidence column names the implementation that was checked.
 | LLMFit model matching and auto-switch | ✅ | ✅ | ✅ | ❌ | `app/models`, `LLMfitAutoSwitch`, `screenLLMFit`, `scripts/free-models.sh` |
 | Hugging Face model search | ✅ | ✅ | ✅ | ✅ | `app/marketplace`, `/api/huggingface`, `screenMarketplace`, `ghostforge models search <query>` (cli/index.js), bridge model search |
 | Awesome LLM apps catalog | ✅ | ✅ | ✅ | ❌ | `app/marketplace`, `screenMarketplace`, `/api/awesome-llm-apps`, `scripts/awesome-llm-apps.mjs` |
+| Free-for-dev services (free-for.dev) | ✅ | ❌ | ✅ | ✅ | `app/marketplace` "Free for Dev" tab, `/api/free-for-dev`, JARVIS tool `free_dev_services`, `ghostforge free-for-dev` (`scripts/free-for-dev.mjs`); one parser in `web-ui/lib/free-for-dev.mjs`, list read live from github.com/ripienaar/free-for-dev and cached 6 h |
 | Marketplace catalog and install state | ✅ | ✅ | ✅ | ✅ | `app/marketplace`, `screenMarketplace`, `scripts/marketplace.sh`, bridge `GET /api/marketplace` (mark-l-bridge/server.py line 2650, _read_marketplace_json) |
 | Custom model/API keys | ✅ | ⚠️ | ✅ | ⚠️ | `app/models`, `/api/models/custom`, `/api/models/keys`, bridge model install |
 | OpenJarvis health, doctor and ask | ✅ | ✅ | ✅ | ✅ | `OpenJarvisPanel`, `app/api/openjarvis`, `screenOpenJarvis` (tui/index.js), `scripts/mark-liv.sh`, `/api/openjarvis/*` |

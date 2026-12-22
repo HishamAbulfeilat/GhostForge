@@ -23,6 +23,7 @@ import { getMarkLivAction, resolveMarkLivTool, markLivActionHint } from '@/lib/m
 import { macToolToMarkLiv, parseMarkLivCall } from '@/lib/mark-liv-risk'
 import { validateAppleScript } from '@/lib/apple-automation'
 import { getMarkLBridgeToken } from '@/lib/bridge-token'
+import { formatFreeForDev, loadFreeForDev } from '@/lib/free-for-dev.mjs'
 import { runSpawn, spawnCapture } from '@/lib/run-spawn'
 import { makePrivateTempDir, privateTempPath, sweepPrivateTemp, withPrivateTempDir, writePrivateFile } from '@/lib/private-temp'
 
@@ -97,7 +98,7 @@ const TOOLS_BY_DOMAIN: Record<string, string> = {
   models:      '- llmfit_recommend { task? } | - list_local_models | - install_model { model, runner? } | - open_url { url }',
   remote:      '- take_screenshot { filename? } | - describe_screen | - terminal_command { command } | - open_url { url } | - browser_control { action, url?, text? }',
   travel:      '- flight_finder { from, to, date? } | - web_search { query, mode? } | - open_url { url } | - get_weather { city }',
-  general:     '- get_time | - get_weather { city } | - web_search { query, mode? } | - open_app { app } | - open_url { url } | - browser_control { action, url?, text? } | - get_system_info | - mac_control { script } | - terminal_command { command } | - lock_screen | - take_screenshot | - set_volume { level } | - play_music { action } | - set_reminder { title } | - get_files | - read_file { path } | - github_repos | - copilot_ask { question } | - llmfit_recommend | - list_local_models | - list_design_md | - design_resources { category? } | - vigolium_scan { target } | - apply_design_md { site } | - flight_finder { from, to, date? } | - vault_save { category, key, value } | - youtube_control { action, query?, url?, region? } | - game_manager { action, game_name? } | - clipboard_analyze { action, text? } | - browser_automate { action, url?, selector?, text? } | - file_processor { action, file_path?, question?, output_format? } | - hardware_monitor { report_type? } | - system_control { action, value? } | - setup_wizard { action, step_id?, config? } | - n8n_workflow { action, workflowId?, data?, channel?, message?, priority?, prNumber?, repo? } | - agent_team { action: "start"|"stop"|"status"|"say"|"add_task", from?, to?, message?, title?, kind?, area? } | - mark_liv { action: "status"|"run", id? } (Mark-LIV engine registry — status lists all 20 actions, run executes one by id) | - home_status { query? } | - home_control { target, action, value? } (smart home lights, switches, locks, covers, thermostat, scenes)',
+  general:     '- get_time | - get_weather { city } | - web_search { query, mode? } | - open_app { app } | - open_url { url } | - browser_control { action, url?, text? } | - get_system_info | - mac_control { script } | - terminal_command { command } | - lock_screen | - take_screenshot | - set_volume { level } | - play_music { action } | - set_reminder { title } | - get_files | - read_file { path } | - github_repos | - copilot_ask { question } | - llmfit_recommend | - list_local_models | - list_design_md | - design_resources { category? } | - free_dev_services { query?, category?, limit? } (free-tier dev services from free-for.dev) | - vigolium_scan { target } | - apply_design_md { site } | - flight_finder { from, to, date? } | - vault_save { category, key, value } | - youtube_control { action, query?, url?, region? } | - game_manager { action, game_name? } | - clipboard_analyze { action, text? } | - browser_automate { action, url?, selector?, text? } | - file_processor { action, file_path?, question?, output_format? } | - hardware_monitor { report_type? } | - system_control { action, value? } | - setup_wizard { action, step_id?, config? } | - n8n_workflow { action, workflowId?, data?, channel?, message?, priority?, prNumber?, repo? } | - agent_team { action: "start"|"stop"|"status"|"say"|"add_task", from?, to?, message?, title?, kind?, area? } | - mark_liv { action: "status"|"run", id? } (Mark-LIV engine registry — status lists all 20 actions, run executes one by id) | - home_status { query? } | - home_control { target, action, value? } (smart home lights, switches, locks, covers, thermostat, scenes)',
   youtube:     '- youtube_control { action, query?, url?, region? }',
   games:       '- game_manager { action, game_name? }',
   clipboard:   '- clipboard_analyze { action, text? } | - get_clipboard | - copy_to_clipboard { text }',
@@ -108,6 +109,7 @@ const TOOLS_BY_DOMAIN: Record<string, string> = {
   hardware:    '- hardware_monitor { report_type? } | - get_system_info',
   n8n:         '- n8n_workflow { action, workflowId?, data?, channel?, message?, priority?, prNumber?, repo? } | - workflow { action: "list"|"create"|"status"|"advance", name?, goal?, id?, stepId?, status? } (GhostForge multi-step project workflows: create/track/advance steps; see the Workflows page)',
   design:      '- apply_design_md { site } | - list_design_md | - design_resources { category? }',
+  free_dev:    '- free_dev_services { query?, category?, limit? } (free-tier developer services from free-for.dev, read live; no query and no category lists the categories) | - open_url { url }',
   security:    '- vigolium_scan { target, strategy? } | - vigolium_agent { target, mode? } | - terminal_command { command }',
   email:       '- email_list { query?, from?, subject?, isUnread?, maxResults? } | - email_send { to, subject, body } | - email_read { messageId } | - email_reply { messageId, body } | - email_search { query } | - email_unread_count | - email_mark_read { messageId } | - email_star { messageId } | - email_delete { messageId }',
   calendar:    '- calendar_events { action?, days?, summary?, startDateTime?, endDateTime?, location?, attendees? } | - calendar_free_slots { date? }',
@@ -134,7 +136,7 @@ type Domain =
   | 'github' | 'copilot' | 'lock' | 'screenshot' | 'models' | 'remote' | 'travel' | 'general'
   | 'youtube' | 'games' | 'clipboard' | 'browser_ext' | 'files_ext' | 'hardware'
   | 'n8n' | 'email' | 'calendar' | 'contacts' | 'ai_studio' | 'office' | 'career'
-  | 'voice' | 'memory' | 'mcp' | 'native' | 'home'
+  | 'voice' | 'memory' | 'mcp' | 'native' | 'home' | 'free_dev'
 
 const DOMAIN_KEYWORDS: Record<Domain, string[]> = {
   weather:     ['weather','temperature','forecast','rain','sunny','cold','hot','humidity','wind','storm','degrees'],
@@ -174,6 +176,7 @@ const DOMAIN_KEYWORDS: Record<Domain, string[]> = {
   mcp:         ['mcp','model context protocol','tool server','community tools','expose tools','connect tools','mcp tool','mcp_call'],
   native:      ['native desktop','nut.js','translator','native click','native move','native type','desktop automation'],
   home:        ['smart home','home assistant','lights','light','lamp','thermostat','front door','back door','door','garage','unlock','dim the','brightness','heating','air conditioning','scene','turn on the','turn off the','switch on','switch off','ceiling fan','plug'],
+  free_dev:    ['free tier','free-tier','free plan','free for dev','free-for-dev','free-for.dev','free hosting','free database','free api','free vps','free server','free ci','free cdn','free dns','free email service','free alternative','free service','free services','without paying','no credit card','free','hosting','saas','paas','iaas','baas'],
   general:     [],
 }
 
@@ -211,6 +214,7 @@ const DOMAIN_EXTRA_GUIDANCE: Partial<Record<Domain, string>> = {
   memory:      'Semantic memory: memory_remember stores facts silently, memory_recall retrieves them by meaning (vector search, keyword fallback). Use these instead of flat facts.',
   mcp:         'Model Context Protocol interop: mcp_status lists exposed tools, mcp_call invokes a tool by name with params. Use for tools not natively wired.',
   native:      'Native desktop automation via nut.js (or AppleScript/cliclick fallback): move, click, type, key, scroll.',
+  free_dev:    'For free developer services, call free_dev_services with the need as query (e.g. "postgres database", "email sending", "static site hosting") or a category. Suggest 2 to 4 options with their free limits and links, best fit first. Say that free tiers change and the provider page has the current terms. Never claim to have signed up for anything.',
   home:        'Smart home via Home Assistant. For "turn off the kitchen light" call home_control with target "kitchen light". Use home_status to check a state before answering. Only say it worked if the result says so.',
 }
 
@@ -2514,6 +2518,19 @@ Maximum-quality option: qwen3.5:27b (slower; leaves less memory for apps and com
       return `Design Resources — ${category.toUpperCase()} (from github.com/gztchan/awesome-design):\n\n${list.map(r => `• ${r.name} (${r.url})\n  ${r.desc}`).join('\n')}\n\nCategories: color, typography, icons, stock, prototyping, inspiration, tools`
     }
 
+    case 'free_dev_services': {
+      // Read-only: looks up the live free-for.dev list (lib/free-for-dev.mjs).
+      const query = String(params.query || params.q || '').slice(0, 200)
+      const category = String(params.category || '').slice(0, 100)
+      const limit = Math.min(Math.max(Number(params.limit) || 8, 1), 20)
+      try {
+        const catalog = await loadFreeForDev()
+        return formatFreeForDev(catalog, { query, category, limit })
+      } catch (e: unknown) {
+        return `Could not read the free-for.dev list right now: ${(e as Error).message?.slice(0, 160)}. The full list is at https://free-for.dev`
+      }
+    }
+
     case 'vigolium_scan': {
       const target = params.target || ''
       if (!target) return 'Please provide a target URL to scan, e.g. "scan https://example.com"'
@@ -3494,6 +3511,10 @@ function formatToolSpeech(tool: string, result: string): string {
     case 'list_design_md':
     case 'design_resources':
       return r.slice(0, 200)
+    case 'free_dev_services': {
+      const first = r.split('\n').find(l => l.startsWith('• '))
+      return first ? `Here are some free options. Top pick: ${first.slice(2).split(' — ')[0]}.`.slice(0, 200) : r.split('\n').filter(l => l.trim())[1]?.slice(0, 200) || r.slice(0, 200)
+    }
     case 'vigolium_scan':
     case 'vigolium_agent':
       return r.split('\n')[0]?.slice(0, 200) || `${done} Scan initiated.`
